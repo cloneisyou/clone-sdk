@@ -121,3 +121,7 @@ See [Contributing](CONTRIBUTING.md) for the repository layout and validation com
 ## Feedback loop
 
 SDK 0.8.1 can return explicit rejection, evaluations, edited successful submissions and host-observed outcomes to the API. Wire the packaged tracker to your host send and authenticated proxy. Text collection is off by default. See [feedback integration](docs/feedback.md) for scoped memory, delivery, expiry and clearing. These features require the API feedback deployment; event collection alone is not model learning.
+
+## About Clone
+
+Clone SDK is built by [Clone](https://clone.is). For a dedicated AI coding agent interface with Clone Mode built in across Claude Code, Codex, and Gemini, see **[Clone Code](https://clone.is/code)**.
