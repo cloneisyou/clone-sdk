@@ -6,6 +6,8 @@ Normal Tab completion never sends. Clone mode is an optional SDK 0.5.0 API that 
 
 Default bounds are three sends and five minutes. The host can choose one to 100 sends and a time bound up to one hour. The full next prompt is visible for at least one second (two seconds by default) before it is submitted. Always render the candidate, remaining turns, state and a visible Stop control.
 
+The prediction deadline is independent of the session limit. `requestTimeoutMs` defaults to 15 seconds and is capped at 30 seconds, even for media. A timeout stops Clone mode without submitting the pending prediction.
+
 ## Headless integration
 
 ```ts
