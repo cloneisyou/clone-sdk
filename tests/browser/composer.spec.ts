@@ -1,6 +1,25 @@
 import { expect, test } from '@playwright/test';
 import type { CompletionRequest } from '@clone-ai/prompt-prediction';
 
+test('assistant-ui tracks an applied insertion and the first edit without a native input event', async ({ page }) => {
+  await page.addInitScript(() => { document.execCommand = () => false; });
+  await page.goto('/?fixture=1&assistant=1');
+  const input = page.getByRole('textbox', { name: 'Instruction' });
+  for (const text of ['first', 'second']) {
+    await input.fill(text);
+    await expect(page.locator('[data-clone-suggestion] span')).not.toBeEmpty();
+    await input.press('Tab');
+    await expect(input).toHaveValue(text + ' 더 짧게 편집해줘.');
+    if (text === 'second') await input.pressSequentially('!');
+    await input.press('Enter');
+    await expect(input).toHaveValue('');
+  }
+  const events = JSON.parse(await page.getByTestId('observation-events').textContent() ?? '[]');
+  expect(events.filter((event: { kind: string }) => event.kind === 'submitted')
+    .map((event: { submission_origin: string }) => event.submission_origin)).toEqual(['accepted_prediction', 'edited_prediction']);
+  expect(events.filter((event: { kind: string }) => event.kind === 'edited')).toHaveLength(1);
+});
+
 for (const assistant of [false, true]) {
   test.describe(assistant ? 'assistant-ui' : 'React textarea', () => {
     test.beforeEach(async ({ page }) => {

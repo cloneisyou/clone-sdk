@@ -8,7 +8,10 @@ import type { TabCompletionInputProps } from './react.js';
 /** Place inside your existing assistant-ui ComposerPrimitive.Root/runtime.
  * Only reads/writes composer text; submission stays with the existing host form.
  */
-export function CloneComposerInput(props: Omit<TabCompletionInputProps, 'value' | 'onValueChange'>) {
+export function CloneComposerInput(props: Omit<TabCompletionInputProps, 'value' | 'onValueChange'> & {
+  /** Observe applied values, including insertions that do not fire a native input event. */
+  onValueChange?: (value: string) => void;
+}) {
   // This version-pinned public hook flushes external-store input updates before
   // React restores the DOM, preserving native Undo and composition behavior.
   const composer = unstable_useComposerInput({ disabled: props.disabled });
@@ -17,7 +20,10 @@ export function CloneComposerInput(props: Omit<TabCompletionInputProps, 'value' 
   const [local, setLocal] = useState({ value: composer.value, external: composer.value });
   if (local.external !== composer.value) setLocal({ value: composer.value, external: composer.value });
   return <TabCompletionInput {...props} value={local.external === composer.value ? local.value : composer.value}
-    onValueChange={value => { setLocal({ value, external: composer.value }); composer.setText(value); }}
+    onValueChange={value => {
+      setLocal({ value, external: composer.value }); composer.setText(value);
+      props.onValueChange?.(value);
+    }}
     disabled={composer.isDisabled}
     onKeyDown={event => {
       props.onKeyDown?.(event);

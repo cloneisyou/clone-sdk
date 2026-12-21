@@ -151,7 +151,8 @@ function Demo() {
     <div ref={composer} onInput={event => {
       if (event.target instanceof HTMLTextAreaElement) telemetry.input(event.target.value);
     }}>{assistant ? <AssistantRuntimeProvider runtime={runtime}><ComposerPrimitive.Root>
-      <CloneComposerInput aria-label="Instruction" rows={5} context={context} transport={transport} enabled={!disconnecting} onEvent={observe} />
+      <CloneComposerInput aria-label="Instruction" rows={5} context={context} transport={transport} enabled={!disconnecting} onEvent={observe}
+        onValueChange={next => telemetry.input(next)} />
       <ComposerPrimitive.Send>Send</ComposerPrimitive.Send>
     </ComposerPrimitive.Root></AssistantRuntimeProvider> : <form onSubmit={event => {
       event.preventDefault(); if (value.trim()) { submitted(value); setValue(''); }
