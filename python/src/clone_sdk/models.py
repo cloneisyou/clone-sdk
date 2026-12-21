@@ -65,9 +65,9 @@ class ConnectionStarted(ResponseModel):
 
 
 class Connection(ResponseModel):
-    connection_id: str
-    profile_revision: str
-    grant_revision: int = Field(ge=0)
+    connection_id: str = Field(min_length=1)
+    profile_revision: str = Field(min_length=1)
+    grant_revision: int = Field(gt=0)
     status: Literal["connected"]
 
 

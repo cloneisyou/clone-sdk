@@ -212,6 +212,39 @@ def test_pkce_flow_binds_state_subject_and_request_before_exchange():
         assert len(requests) == 1
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [{"connection_id": ""}, {"profile_revision": ""}, {"grant_revision": 0}, {"status": "pending"}],
+)
+def test_rejects_incomplete_exchange_before_persistence(changed):
+    def serve(request):
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "connected",
+                    "connection_id": "grant",
+                    "grant_revision": 1,
+                    "profile_revision": "profile",
+                    **changed,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "flow",
+                "expires_at": 9999999999,
+                "authorize_url": "https://clone.is/authorize",
+            },
+        )
+
+    with CloneClient(KEY, transport=httpx.MockTransport(serve)) as client:
+        _, flow = client.connect("subject", "https://app.example/callback")
+        callback = {"state": flow.state, "request_id": flow.request_id, "code": "one-time-code"}
+        with pytest.raises(CloneError, match="invalid_response"):
+            client.exchange(flow, callback, "subject")
+
+
 @pytest.mark.parametrize("asynchronous", [False, True])
 async def test_session_predictions_use_server_binding_and_reject_stale_grants(asynchronous):
     connection = Connection(

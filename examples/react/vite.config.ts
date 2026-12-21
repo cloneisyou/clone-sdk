@@ -49,6 +49,10 @@ export default defineConfig({
         }
         if (url.pathname === '/callback' && req.method === 'GET') {
           if (!flow) return json(400, { detail: { code: 'missing_connect_session' } });
+          // Only a callback matching this flow may consume it. A stale tab can arrive after a new start.
+          if (url.searchParams.get('state') !== flow.state || url.searchParams.get('request_id') !== flow.requestId) {
+            return json(400, { detail: { code: 'invalid_connect_callback' } });
+          }
           const exchange = client.exchange(flow, url.searchParams, user);
           flow = null;
           connection = await exchange; review = false;
@@ -77,11 +81,8 @@ export default defineConfig({
             return json(403, { detail: { code: 'connection_mismatch' } });
           }
           flow = null;
-          try { await client.revoke(user, connection.connection_id); }
-          catch (error) {
-            if (!(error instanceof ClonePredictionError && ['connection_not_found', 'connection_revoked'].includes(error.code))) throw error;
-          }
-          connection = null; review = false; return json(200, { status: 'revoked' });
+          const result = await client.revoke(user, connection.connection_id);
+          connection = null; review = false; return json(200, { status: result.status });
         }
         if (url.pathname === '/api/clone/test-fault' && faultsEnabled) {
           if (!faults.has(body.fault)) return json(400, { detail: { code: 'invalid_test_fault' } });

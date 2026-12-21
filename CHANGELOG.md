@@ -1,5 +1,6 @@
 # Unreleased
 
+- Reject incomplete exchange responses before saving a connection. The JavaScript client also verifies revocation, feedback deletion and event acknowledgements.
 - Check predictions against the signed-in product user's saved connection with `CloneClient.predictForSession` in JavaScript and `predict_for_session` in Python, including async clients.
 - Use `FeedbackTracker.prepareSubmission` to associate a delayed send acknowledgement and its observed task result with the original suggestion. Resetting the tracker invalidates pending submissions.
 - Observe assistant-ui edits and fallback insertions through the optional `CloneComposerInput.onValueChange` callback.

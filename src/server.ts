@@ -10,6 +10,13 @@ export interface ConnectionFlow {
 
 export type CloneConnection = components['schemas']['ConnectionExchangeOutput'];
 
+function validConnection(connection: CloneConnection): boolean {
+  return connection?.status === 'connected'
+    && typeof connection.connection_id === 'string' && connection.connection_id.length > 0
+    && typeof connection.profile_revision === 'string' && connection.profile_revision.length > 0
+    && Number.isSafeInteger(connection.grant_revision) && connection.grant_revision > 0;
+}
+
 export class CloneClient {
   #key: string;
   #base: string;
@@ -59,10 +66,7 @@ export class CloneClient {
   /** Use the current authenticated user's stored exchange result, or explicit null for product context. */
   async predictForSession(userId: string, connection: CloneConnection | null, request: CompletionRequest,
     options: { signal?: AbortSignal } = {}): Promise<PredictionOutput> {
-    if (connection !== null && (connection?.status !== 'connected'
-      || typeof connection.connection_id !== 'string' || !connection.connection_id
-      || typeof connection.profile_revision !== 'string' || !connection.profile_revision
-      || !Number.isSafeInteger(connection.grant_revision) || connection.grant_revision < 1)) {
+    if (connection !== null && !validConnection(connection)) {
       throw new ClonePredictionError('invalid_connection', 400);
     }
     if (!request?.draft || typeof request.draft !== 'object') throw new ClonePredictionError('invalid_request', 400);
@@ -80,17 +84,26 @@ export class CloneClient {
     }
     return result;
   }
-  recordEvent(userId: string, event: Omit<PredictionEvent, 'user_id'>): Promise<components['schemas']['EventOutput']> {
-    return this.call('/prediction-events', { ...event, user_id: userId });
+  async recordEvent(userId: string, event: Omit<PredictionEvent, 'user_id'>): Promise<components['schemas']['EventOutput']> {
+    const result = await this.call<components['schemas']['EventOutput']>('/prediction-events', { ...event, user_id: userId });
+    if (result.status !== 'recorded') throw new ClonePredictionError('invalid_response', 502);
+    return result;
   }
-  clearFeedback(userId: string): Promise<components['schemas']['FeedbackClearOutput']> {
-    return this.call('/prediction-feedback/clear', { user_id: userId });
+  async clearFeedback(userId: string): Promise<components['schemas']['FeedbackClearOutput']> {
+    const result = await this.call<components['schemas']['FeedbackClearOutput']>('/prediction-feedback/clear', { user_id: userId });
+    if (result.status !== 'cleared' || !Number.isSafeInteger(result.deleted) || result.deleted < 0) {
+      throw new ClonePredictionError('invalid_response', 502);
+    }
+    return result;
   }
   cancel(userId: string, requestId: string): Promise<components['schemas']['CancelOutput']> {
     return this.call('/predictions/' + encodeURIComponent(requestId) + '/cancel', { user_id: userId });
   }
-  revoke(userId: string, connectionId: string): Promise<components['schemas']['RevokeOutput']> {
-    return this.call('/connections/' + encodeURIComponent(connectionId) + '/revoke', { user_id: userId });
+  async revoke(userId: string, connectionId: string): Promise<components['schemas']['RevokeOutput']> {
+    const result = await this.call<components['schemas']['RevokeOutput']>(
+      '/connections/' + encodeURIComponent(connectionId) + '/revoke', { user_id: userId });
+    if (result.status !== 'revoked') throw new ClonePredictionError('invalid_response', 502);
+    return result;
   }
   usage(): Promise<components['schemas']['UsageOutput']> {
     return this.call('/usage');
@@ -114,9 +127,12 @@ export class CloneClient {
       || callback.get('request_id') !== flow.requestId || !callback.get('code')) {
       throw new ClonePredictionError('invalid_connect_callback', 400);
     }
-    return this.call('/connections/exchange', {
+    return this.call<CloneConnection>('/connections/exchange', {
       request_id: flow.requestId, user_id: authenticatedUserId, redirect_uri: flow.redirectUri,
       code_verifier: flow.codeVerifier, code: callback.get('code'),
+    }).then(connection => {
+      if (!validConnection(connection)) throw new ClonePredictionError('invalid_response', 502);
+      return connection;
     });
   }
 }

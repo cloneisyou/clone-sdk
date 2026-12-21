@@ -86,6 +86,31 @@ test('live feedback requires explicit consent and pauses suggestions until clear
   await expect(page.getByTestId('feedback-revision')).toHaveText('none');
 });
 
+test('an unconfirmed disconnect stops reconnection without blocking manual send', async ({ page }) => {
+  const calls: string[] = [];
+  await page.route('**/api/clone/state', route => route.fulfill({ json: {
+    connection_id: 'grant', reconnect_required: true,
+  } }));
+  await page.route('**/api/clone/disconnect', route => {
+    calls.push('revoke:' + route.request().postDataJSON().connection_id);
+    return route.fulfill({ json: { status: 'pending' } });
+  });
+  await page.route('**/api/clone/connect', route => {
+    calls.push('connect');
+    return route.fulfill({ json: {} });
+  });
+  await page.goto('/?connected=1');
+  await page.getByRole('button', { name: 'Disconnect and reconnect Clone' }).click();
+  await expect(page.getByRole('alert')).toContainText('Could not confirm disconnect');
+  await expect(page.getByTestId('connection')).toHaveText('Connection unavailable');
+  const input = page.getByRole('textbox', { name: 'Instruction' });
+  await input.fill('manual'); await input.press('Enter');
+  await expect(page.getByTestId('receipt-count')).toHaveText('1');
+  await page.getByRole('button', { name: 'Refresh connection' }).click();
+  await expect(page.getByTestId('connection')).toHaveText('Review required');
+  expect(calls).toEqual(['revoke:grant']);
+});
+
 for (const [code, status] of [['context_changed_reconnect', 409], ['response_identity_mismatch', 502]] as const) {
   test(`stops stale predictions and offers explicit reconnection on ${code}`, async ({ page }) => {
     const calls: string[] = [];

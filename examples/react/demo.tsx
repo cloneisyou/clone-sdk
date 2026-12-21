@@ -156,7 +156,7 @@ function Demo() {
     try {
       const response = await fetch('/api/clone/disconnect', { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connection_id: connection }) });
-      if (!response.ok) throw new Error();
+      if (!response.ok || (await response.json()).status !== 'revoked') throw new Error();
       setReview(false); setConnection('');
       if (reconnect) return connect();
       setCheckingConnection(false);
@@ -183,7 +183,9 @@ function Demo() {
     try {
       if (!fixture) {
         const response = await fetch('/api/clone/clear-feedback', { method: 'POST' });
-        if (!response.ok || (await response.json()).status !== 'cleared') throw new Error();
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (result.status !== 'cleared' || !Number.isSafeInteger(result.deleted) || result.deleted < 0) throw new Error();
       }
       setConversationRevision(n => n + 1);
     } catch { setError('Could not confirm feedback deletion.'); }
