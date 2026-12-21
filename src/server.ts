@@ -8,6 +8,8 @@ export interface ConnectionFlow {
   requestId: string; state: string; codeVerifier: string; redirectUri: string; userId: string;
 }
 
+export type CloneConnection = components['schemas']['ConnectionExchangeOutput'];
+
 export class CloneClient {
   #key: string;
   #base: string;
@@ -54,6 +56,30 @@ export class CloneClient {
     await verifyMediaReview(request, output);
     return output;
   }
+  /** Use the current authenticated user's stored exchange result, or explicit null for product context. */
+  async predictForSession(userId: string, connection: CloneConnection | null, request: CompletionRequest,
+    options: { signal?: AbortSignal } = {}): Promise<PredictionOutput> {
+    if (connection !== null && (connection?.status !== 'connected'
+      || typeof connection.connection_id !== 'string' || !connection.connection_id
+      || typeof connection.profile_revision !== 'string' || !connection.profile_revision
+      || !Number.isSafeInteger(connection.grant_revision) || connection.grant_revision < 1)) {
+      throw new ClonePredictionError('invalid_connection', 400);
+    }
+    if (!request?.draft || typeof request.draft !== 'object') throw new ClonePredictionError('invalid_request', 400);
+    const connectionId = connection?.connection_id ?? null;
+    if ((request.connection_id ?? null) !== connectionId) throw new ClonePredictionError('connection_mismatch', 403);
+    const { request_id, session_id, context_revision, draft: { revision } } = request;
+    const grant = connection?.grant_revision ?? 0;
+    const result = await this.predict(userId, { ...request, connection_id: connectionId }, options);
+    // The profile revision is opaque and may rotate while the same grant remains valid.
+    if (result.request_id !== request_id || result.session_id !== session_id
+      || result.context_revision !== context_revision || result.draft_revision !== revision
+      || result.connection_id !== connectionId || result.grant_revision !== grant
+      || typeof result.profile_revision !== 'string' || Boolean(result.profile_revision) !== Boolean(connection)) {
+      throw new ClonePredictionError('response_identity_mismatch', 502);
+    }
+    return result;
+  }
   recordEvent(userId: string, event: Omit<PredictionEvent, 'user_id'>): Promise<components['schemas']['EventOutput']> {
     return this.call('/prediction-events', { ...event, user_id: userId });
   }
@@ -83,7 +109,7 @@ export class CloneClient {
       flow: { requestId: result.request_id, state, codeVerifier, redirectUri, userId } };
   }
 
-  exchange(flow: ConnectionFlow, callback: URLSearchParams, authenticatedUserId: string): Promise<components['schemas']['ConnectionExchangeOutput']> {
+  exchange(flow: ConnectionFlow, callback: URLSearchParams, authenticatedUserId: string): Promise<CloneConnection> {
     if (flow.userId !== authenticatedUserId || callback.get('state') !== flow.state
       || callback.get('request_id') !== flow.requestId || !callback.get('code')) {
       throw new ClonePredictionError('invalid_connect_callback', 400);

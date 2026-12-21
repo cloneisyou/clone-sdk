@@ -93,6 +93,74 @@ describe('server client trust boundary', () => {
   });
 });
 
+describe('authenticated session predictions', () => {
+  const connection = { connection_id: 'grant-a', grant_revision: 2, profile_revision: 'original', status: 'connected' } as const;
+  const connected = { ...request, connection_id: connection.connection_id };
+  const response = {
+    request_id: request.request_id, session_id: request.session_id, context_revision: request.context_revision,
+    draft_revision: request.draft.revision, connection_id: 'grant-a', grant_revision: 2, profile_revision: 'rotated',
+    status: 'suggested', completion: ' and send', prediction_id: 'pred-1', context_truncated: false,
+    usage: { prediction_units: 1 }, expires_at: 9999999999,
+  };
+
+  it('uses a stored exchange, overwrites the browser user and accepts a rotated profile revision', async () => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValueOnce(Response.json(connection)).mockResolvedValueOnce(Response.json(response));
+    const saved = await client.exchange(flow, new URLSearchParams('state=state&request_id=request&code=code'), 'owner');
+    const payload = { ...connected, user_id: 'browser' };
+    expect(await client.predictForSession('owner', saved, payload)).toEqual(response);
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ ...connected, user_id: 'owner' });
+  });
+
+  it('allows an explicit product-only session with no connection', async () => {
+    const { client, fetch } = setup();
+    const product = { ...response, connection_id: null, grant_revision: 0, profile_revision: '' };
+    fetch.mockResolvedValueOnce(Response.json(product));
+    expect(await client.predictForSession('owner', null, request)).toEqual(product);
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).connection_id).toBeNull();
+  });
+
+  it('rejects stale, forged, missing and malformed bindings before contacting Clone', async () => {
+    const { client, fetch } = setup();
+    for (const body of [request, { ...request, connection_id: null }, { ...request, connection_id: 'other' }]) {
+      await expect(client.predictForSession('owner', connection, body))
+        .rejects.toMatchObject({ status: 403, code: 'connection_mismatch' });
+    }
+    await expect(client.predictForSession('owner', null, connected)).rejects.toMatchObject({ code: 'connection_mismatch' });
+    for (const invalid of [{ grant_revision: 0 }, { profile_revision: '' }, { connection_id: '' }]) {
+      await expect(client.predictForSession('owner', { ...connection, ...invalid }, connected))
+        .rejects.toMatchObject({ code: 'invalid_connection' });
+    }
+    await expect(client.predictForSession('owner', null, {} as CompletionRequest)).rejects.toMatchObject({ code: 'invalid_request' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { request_id: 'previous' }, { session_id: 'stale' }, { context_revision: '2' }, { draft_revision: 2 },
+    { connection_id: null }, { grant_revision: 3 }, { profile_revision: '' }, { profile_revision: null },
+  ])('drops an unrelated response without retrying (%o)', async changed => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValueOnce(Response.json({ ...response, ...changed }));
+    await expect(client.predictForSession('owner', connection, connected))
+      .rejects.toMatchObject({ code: 'response_identity_mismatch', status: 502 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('never falls back to product context after a change in approved sources', async () => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValueOnce(Response.json({ detail: { code: 'context_changed_reconnect' } }, { status: 409 }));
+    await expect(client.predictForSession('owner', connection, connected))
+      .rejects.toMatchObject({ code: 'context_changed_reconnect', status: 409 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses personal context on a product-only response', async () => {
+    const { client, fetch } = setup();
+    fetch.mockResolvedValueOnce(Response.json({ ...response, connection_id: null, grant_revision: 0 }));
+    await expect(client.predictForSession('owner', null, request)).rejects.toMatchObject({ code: 'response_identity_mismatch' });
+  });
+});
+
 it('bounds a hung backend response, rejects excess work, and frees capacity after timeout', async () => {
   vi.useFakeTimers();
   try {
