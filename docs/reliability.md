@@ -4,7 +4,11 @@
 
 Mount the editor and process typing, attachments, Undo, IME and manual send independently of Clone. Never await prediction in the normal send path, disable the input during prediction, or gate the whole product on Clone health. Hide suggestions on failures. Telemetry is best effort.
 
-SDK 0.9.0 uses a 15-second default client deadline for text predictions (configurable up to 30 seconds), including response-body reads. Image and original video/audio predictions use a 180-second default budget. Leave the controller deadline unset to use these defaults; an explicit short controller deadline also limits media requests. The reusable server client limits concurrent requests to 16 by default and fails fast on saturation. The controller drops expired, canceled and identity-mismatched results. Recovery does not send anything automatically. A request whose outcome is unknown must retain its ID and body for reconciliation.
+In JavaScript, `CompletionController` and the server `CloneClient` default to 15 seconds for text (up to 30 seconds) and 180 seconds for images or original video and audio. A shorter `requestTimeoutMs` on `CompletionController` also limits media requests.
+
+`CloneModeController` uses 15 seconds by default and allows up to 30 seconds, including for media. If a prediction times out, Clone mode stops without submitting it.
+
+The server deadline includes reading the response body. The reusable server client limits concurrent requests to 16 by default and fails fast on saturation. The controller drops expired, canceled and identity-mismatched results. Recovery does not send anything automatically. A request whose outcome is unknown must retain its ID and body for reconciliation.
 
 ## Configured limits are not measured capacity
 
@@ -24,7 +28,7 @@ Use optional `onMetric` on `createPredictionTransport` to observe duration, outc
 | 503 `client_capacity_exceeded` | SDK client's local concurrency bound reached |
 | 502 / 503 / 504 | Hide candidate and preserve core service; reconcile the original ID if settlement is unknown |
 | malformed JSON / network / never returns | Bound the request and show no candidate; never lose the draft |
-| revoked connection | Clear local personalization state; do not retry the same work as a new anonymous request |
+| Revoked or missing connection on prediction | Drop the candidate, pause personalization and offer [connection review](agent-integration.md). Keep the saved link for revocation. |
 
 ## Required outage test
 

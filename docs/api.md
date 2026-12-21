@@ -46,7 +46,7 @@ Large context is subject to token-budget validation. Do not erase the user's lat
 
 ## Responses and idempotency
 
-The result echoes request/session/draft/context/connection identity. `usage.prediction_units` is 0 or 1. Acceptance is valid only until `expires_at`; a retained replay receipt does not extend it. Result recovery is available for one hour. Never transform a timed-out paid request into a new ID automatically.
+The result echoes request/session/draft/context/connection identity. `usage.prediction_units` is 0 or 1. Acceptance is valid only until `expires_at`; a retained replay receipt does not extend it. Result recovery lasts up to one hour. It can end earlier if the user revokes access, clears the feedback used for the result or its evidence expires. Never transform a timed-out paid request into a new ID automatically.
 
 Check the stored `grant_revision` as well as `connection_id` before using a connected response. A connected `profile_revision` is an opaque, nonempty value that may change within the same grant. Product-only responses use `connection_id: null`, `grant_revision: 0` and `profile_revision: ""`. On `409 context_changed_reconnect`, discard the candidate and invite the user to review changed sources.
 
