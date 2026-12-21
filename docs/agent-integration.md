@@ -39,9 +39,11 @@ Offer Connect Clone without blocking the composer. Keep the pending login in the
 | Customer route | Implementation |
 |---|---|
 | POST `/api/clone/connect` | `clone.connect(session.user.id, registeredCallbackUrl)`. Keep the returned `flow` in the server session for ten minutes; send only `authorizeUrl` to the browser. |
-| GET your callback | Atomically consume the unexpired `flow` from that session. Call `clone.exchange(flow, new URL(request.url).searchParams, session.user.id)` and save the returned connection, including its grant and profile revisions. Reject reused flows and redirect to a clean URL. Set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |
+| GET your callback | Atomically consume only the unexpired `flow` matching that session, state and request ID. Call `clone.exchange(flow, new URL(request.url).searchParams, session.user.id)`. Verify the exchange before saving the connection. Reject reused flows and redirect to a clean URL. Set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |
 | GET `/api/clone/state` | Return this user's saved connection ID or null. If review is required, expose that status too. Keep the flow and verifier private. |
 | POST `/api/clone/disconnect` | Clear the client candidate immediately, revoke this user's saved connection through `clone.revoke`, and remove it from server storage after success. New requests can then use product context. Resolve an uncertain revoke with current state before reporting successful disconnection. |
+
+With **npm 0.8.1**, check the response body even on HTTP 200. Save only a `connected` exchange with nonempty `connection_id` and `profile_revision` strings and a positive integer `grant_revision`. Keep the old grant until revocation returns `status: "revoked"`. Only report feedback deletion on `status: "cleared"` with a nonnegative integer `deleted`, and event delivery on `status: "recorded"`. An incomplete response leaves the operation unconfirmed.
 
 ### Verify the session on every prediction
 

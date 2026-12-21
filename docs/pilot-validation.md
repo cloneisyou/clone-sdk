@@ -1,6 +1,8 @@
 # Validate a customer integration
 
-Install the verified tarball in a fresh project with `scripts/create-example.mjs` and run `npm install --ignore-scripts` and `npm run build`. This exercises the distributed files rather than repository imports. Use your authenticated server session for the user identity when adapting the example to a customer product.
+Pair the verified tarball with `scripts/create-example.mjs` from the **same release**. For the published v0.8.1 tarball, use the generator included in that archive. To test the unreleased helpers in this checkout, [build this checkout](releases.md#build-this-checkout) and use its generator and local tarball together.
+
+Generate a fresh project, then run `npm install --ignore-scripts` and `npm run build` there. Use your authenticated server session for the user identity when adapting the example to a customer product.
 
 ## Test the actual proxy
 

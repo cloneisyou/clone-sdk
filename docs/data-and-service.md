@@ -10,6 +10,8 @@ Exact hashes and timestamps in `media_review`, plus `artifact_review.sources` fo
 
 With [Connect Clone](https://clone.is/docs/personalization), the user signs in and explicitly chooses which synced sources to share with this app. The SDK does not read or upload local Clone files. Save the approved connection per app and product user. Approval for one app gives another app no access. Source changes may require renewed consent. On `context_changed_reconnect`, clear the candidate and invite the user to review the changed sources.
 
+Where the server supports it, Connect Clone can also let users preview eligible corrections from other connected apps they opted into. Users choose which corrections to approve for this app. Your app cannot browse another app's feedback. No correction is shared across apps by default.
+
 With `connection_id` omitted or null the service uses product context and any eligible feedback in that product-only scope. It does not discover the user's Clone identity or read their Clone profile. Supply current permitted preferences on each request. Keep the conversation you send as prediction context distinct from the optional collection of edited submission text as feedback.
 
 ## Cancellation and accounting

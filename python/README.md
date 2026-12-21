@@ -100,10 +100,12 @@ Python SDK 0.3.1 supports original video/audio review with the matching API depl
 Install `clone-sdk[media]==0.3.1` from PyPI and call
 `video_artifact(path, id="draft", revision="1")` to prepare the original video/audio and four preview frames, or `audio_artifact(...)` for a selected audio file.
 Pass the returned dictionary as the prediction request's `artifact`.
-Preparation is local; the subsequent explicit prediction uploads selected pixels and original media.
+Preparation is local. The subsequent explicit prediction uploads selected pixels and original media.
 Both clients reject a media result unless its receipts match the supplied pixels and timestamps.
-This requires matching API deployment and image/audiovisual provider configuration.
-The separate reviewer returns `artifact_review` with findings, time intervals and coverage before prompt prediction. The server uses OpenAI only, with timestamped video frames (up to 48 uniform frames plus detected changes and an end frame), bounded 5fps reinspection, and actual normalized WAV audio (up to 240 seconds per original). Partial extraction cannot produce approval. Actual player playback and every-frame understanding remain separate evidence. Add `artifact["criteria"]` entries with explicit IDs and text; preferences remain optional taste guidance. See [context mappings](../docs/context-mapping.md).
+On supported servers, inspect `artifact_review` for findings, time intervals and coverage.
+Do not assume complete playback or review of every frame. Add `artifact["criteria"]`
+entries with explicit IDs and text for requirements. Use preferences for optional
+guidance. See [context mappings](../docs/context-mapping.md).
 
 ## Request handling
 
