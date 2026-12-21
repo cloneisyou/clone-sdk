@@ -20,6 +20,104 @@ test('assistant-ui tracks an applied insertion and the first edit without a nati
   expect(events.filter((event: { kind: string }) => event.kind === 'edited')).toHaveLength(1);
 });
 
+test('live feedback requires explicit consent and pauses suggestions until clearing finishes', async ({ page }) => {
+  const requests: CompletionRequest[] = [];
+  const events: Record<string, unknown>[] = [];
+  let finishClear!: () => void;
+  const clearing = new Promise<void>(resolve => { finishClear = resolve; });
+  await page.route('**/api/clone/state', route => route.fulfill({ json: { connection_id: 'grant' } }));
+  await page.route('**/api/clone/events', route => {
+    events.push(route.request().postDataJSON());
+    return route.fulfill({ json: { status: 'recorded' } });
+  });
+  await page.route('**/api/clone/clear-feedback', async route => {
+    await clearing;
+    await route.fulfill({ json: { status: 'cleared', deleted: 1 } });
+  });
+  await page.route('**/api/clone/predict', route => {
+    const request = route.request().postDataJSON();
+    requests.push(request);
+    return route.fulfill({ json: {
+      request_id: request.request_id, prediction_id: 'test', connection_id: request.connection_id,
+      session_id: request.session_id, draft_revision: request.draft.revision, context_revision: request.context_revision,
+      profile_revision: 'fixture', grant_revision: 1, status: 'suggested',
+      completion: requests.length === 1 ? ' old' : ' fresh', feedback_revision: requests.length === 1 ? 'prior' : '',
+      expires_at: Math.floor(Date.now() / 1000) + 60, context_truncated: false, usage: { prediction_units: 1 },
+    } });
+  });
+  await page.goto('/?connected=1');
+  await expect(page.getByTestId('connection')).toHaveText('Connected');
+  await page.getByText('Feedback · Clone API', { exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Instruction' });
+  const candidate = page.locator('[data-clone-suggestion] span');
+  await input.fill('draft');
+  await expect(candidate).toHaveText(' old');
+  await expect(page.getByRole('button', { name: 'Helpful' })).toBeDisabled();
+  await expect(page.getByRole('checkbox', { name: /full edited prompt/ })).not.toBeChecked();
+  const guidance = page.getByRole('textbox', { name: 'Feedback guidance' });
+  await guidance.fill('Use one sentence');
+  const share = page.getByRole('checkbox', { name: /Share this exact guidance/ });
+  const sendFeedback = page.getByRole('button', { name: 'Send feedback' });
+  await expect(sendFeedback).toBeDisabled();
+  await share.check();
+  await guidance.fill('Use one sentence.');
+  await expect(share).not.toBeChecked();
+  await expect(sendFeedback).toBeDisabled();
+  await share.check(); await sendFeedback.click();
+  await expect.poll(() => events.find(event => event.kind === 'feedback')).toMatchObject({
+    rating: 'negative', content_opt_in: true, guidance: 'Use one sentence.',
+  });
+  const clear = page.getByRole('button', { name: 'Clear feedback' });
+  await expect(clear).toBeDisabled();
+  await page.getByRole('checkbox', { name: /Delete all saved Clone feedback/ }).check();
+  await clear.click();
+  await expect(page.getByRole('button', { name: 'Clearing feedback…' })).toBeDisabled();
+  await page.clock.install();
+  await input.focus(); await page.clock.fastForward(1000);
+  await expect(candidate).toBeEmpty();
+  await input.press('Enter');
+  await expect(page.getByTestId('receipt-count')).toHaveText('1');
+  await input.fill('new draft'); await page.clock.fastForward(1000);
+  expect(requests).toHaveLength(1);
+  finishClear();
+  await expect(clear).toBeDisabled();
+  await expect(candidate).toHaveText(' fresh');
+  expect(requests.at(-1)?.context_revision).not.toEqual(requests[0]?.context_revision);
+  await expect(page.getByTestId('feedback-revision')).toHaveText('none');
+});
+
+for (const [code, status] of [['context_changed_reconnect', 409], ['response_identity_mismatch', 502]] as const) {
+  test(`stops stale predictions and offers explicit reconnection on ${code}`, async ({ page }) => {
+    const calls: string[] = [];
+    await page.route('**/api/clone/state', route => route.fulfill({ json: { connection_id: 'grant' } }));
+    await page.route('**/api/clone/predict', route => {
+      calls.push('predict:' + route.request().postDataJSON().connection_id);
+      return route.fulfill({ status, json: { detail: { code } } });
+    });
+    await page.route('**/api/clone/disconnect', route => {
+      calls.push('revoke:' + route.request().postDataJSON().connection_id);
+      return route.fulfill({ json: { status: 'revoked' } });
+    });
+    await page.route('**/api/clone/connect', route => {
+      calls.push('connect');
+      return route.fulfill({ json: { authorizeUrl: new URL('/?fixture=1', route.request().url()).href } });
+    });
+    await page.goto('/?connected=1');
+    const input = page.getByRole('textbox', { name: 'Instruction' });
+    await input.fill('draft');
+    await expect(page.getByTestId('connection')).toHaveText('Review required');
+    await expect(input).toHaveValue('draft');
+    await page.clock.install();
+    await input.press('Enter');
+    await expect(page.getByTestId('receipt-count')).toHaveText('1');
+    await page.clock.fastForward(1000);
+    expect(calls).toEqual(['predict:grant']);
+    await page.getByRole('button', { name: 'Disconnect and reconnect Clone' }).click();
+    await expect(page).toHaveURL(/fixture=1/);
+    expect(calls).toEqual(['predict:grant', 'revoke:grant', 'connect']);
+  });
+}
+
 for (const assistant of [false, true]) {
   test.describe(assistant ? 'assistant-ui' : 'React textarea', () => {
     test.beforeEach(async ({ page }) => {
@@ -91,6 +189,30 @@ for (const assistant of [false, true]) {
       expect(events.every((event: { delivery: string }) => event.delivery === 'fixture')).toBe(true);
       expect(JSON.stringify(events)).not.toContain('초안');
     });
+    test('links a host result to the confirmed send after a different suggestion appears', async ({ page }) => {
+      await page.getByText('Feedback loop · test fixture', { exact: true }).click();
+      const input = page.getByRole('textbox', { name: 'Instruction' });
+      const readEvents = async () => JSON.parse(await page.getByTestId('observation-events').textContent() ?? '[]');
+      await input.fill('first');
+      await expect(page.locator('[data-clone-suggestion] span')).not.toBeEmpty();
+      await input.press('Tab');
+      await expect(page.getByRole('button', { name: 'Task succeeded' })).toHaveCount(0);
+      await input.press('Enter');
+      await expect(page.getByTestId('receipt-count')).toHaveText('1');
+      await input.fill('second');
+      await expect(page.locator('[data-clone-suggestion] span')).not.toBeEmpty();
+      const before = await readEvents();
+      const sent = before.find((event: { kind: string }) => event.kind === 'submitted');
+      expect(sent.submission_origin).toBe('accepted_prediction');
+      expect(before.at(-1).request_id).not.toBe(sent.request_id);
+      expect(before.some((event: { kind: string }) => event.kind === 'outcome')).toBe(false);
+      await page.getByRole('button', { name: 'Task failed' }).click();
+      const results = (await readEvents()).filter((event: { kind: string }) => event.kind === 'outcome');
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({ request_id: sent.request_id, outcome: 'failed' });
+      await expect(page.getByRole('button', { name: 'Task succeeded' })).toHaveCount(0);
+      await expect(input).toHaveValue('second');
+    });
     test('opted-in edited submission retains attribution and final text', async ({ page }) => {
       await page.getByText('Feedback loop · test fixture', { exact: true }).click();
       await page.getByRole('checkbox', { name: 'Share edited submission text (optional)' }).check();
@@ -132,6 +254,24 @@ for (const assistant of [false, true]) {
       await expect(page.getByTestId('receipt-count')).toHaveText('1');
       const events = JSON.parse(await page.getByTestId('observation-events').textContent() ?? '[]');
       expect(events.some((event: { kind: string }) => event.kind === 'submitted')).toBe(false);
+    });
+    test('keeps Send available and makes no unscoped predictions if session lookup fails', async ({ page }) => {
+      const predictions: string[] = [];
+      await page.route('**/api/clone/state', route => route.fulfill({ status: 503, json: {} }));
+      await page.route('**/api/clone/predict', route => {
+        predictions.push(route.request().url());
+        return route.fulfill({ status: 403, json: {} });
+      });
+      await page.goto('/?connected=1' + (assistant ? '&assistant=1' : ''));
+      await expect(page.getByRole('alert')).toContainText('Manual send still works');
+      await page.clock.install();
+      const input = page.getByRole('textbox', { name: 'Instruction' });
+      await input.fill('manual');
+      await page.clock.fastForward(1000);
+      await input.press('Enter');
+      await expect(page.getByTestId('receipt-count')).toHaveText('1');
+      await expect(input).toHaveValue('');
+      expect(predictions).toHaveLength(0);
     });
     test('failed telemetry delivery does not block explicit host submission', async ({ page }) => {
       await page.route('**/api/clone/state', route => route.fulfill({ json: { connection_id: 'test-connection' } }));
