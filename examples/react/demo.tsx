@@ -156,7 +156,13 @@ function Demo() {
     try {
       const response = await fetch('/api/clone/disconnect', { method: 'POST',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ connection_id: connection }) });
-      if (!response.ok || (await response.json()).status !== 'revoked') throw new Error();
+      const result = await response.json();
+      if (response.status === 404 && result.detail?.code === 'connection_not_found' && result.local_binding_removed === true) {
+        setConnection(null); setReview(false); setCheckingConnection(false);
+        setError('This app could not find your connection. Only the local link was removed. Revocation was not confirmed. Refresh the connection to continue.');
+        return;
+      }
+      if (!response.ok || result.status !== 'revoked') throw new Error();
       setReview(false); setConnection('');
       if (reconnect) return connect();
       setCheckingConnection(false);

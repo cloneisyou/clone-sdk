@@ -15,6 +15,7 @@ test('a stale grant blocks new predictions until the demo user disconnects and r
   let grants = 0;
   let invalidExchange = true;
   const revokeReplies = [{}, { status: 'pending' }, { status: 'revoked' }];
+  const revokeErrors = [[403, 'connection_revoked'], [404, 'unknown_resource'], [404, 'connection_not_found']];
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
   const calls = [];
@@ -37,6 +38,10 @@ test('a stale grant blocks new predictions until the demo user disconnects and r
       return reply(200, { connection_id: 'grant-' + grants, status: 'connected', profile_revision: 'rev', grant_revision: grants });
     }
     if (req.url === '/v1/connections/grant-1/revoke') return reply(200, revokeReplies.shift());
+    if (req.url === '/v1/connections/grant-2/revoke') {
+      const [status, code] = revokeErrors.shift();
+      return reply(status, { detail: { code } });
+    }
     if (req.url === '/v1/predictions') return reply(409, { detail: { code: 'context_changed_reconnect' } });
     return reply(404, {});
   });
@@ -99,6 +104,21 @@ test('a stale grant blocks new predictions until the demo user disconnects and r
       '/v1/connections', '/v1/connections', '/v1/connections/exchange', '/v1/predictions',
       '/v1/connections/grant-1/revoke', '/v1/connections/grant-1/revoke',
       '/v1/connections/grant-1/revoke', '/v1/connections', '/v1/connections/exchange']);
+    for (const status of [403, 404]) {
+      const failure = await post('disconnect', { connection_id: 'grant-2' });
+      assert.equal(failure.status, status);
+      assert.equal((await failure.json()).local_binding_removed, undefined);
+      const retained = await saved();
+      assert.equal(retained.connection_id, 'grant-2');
+      assert.equal(retained.reconnect_required, true);
+      assert.equal((await post('connect', {})).status, 409);
+    }
+    const missing = await post('disconnect', { connection_id: 'grant-2' });
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), { detail: { code: 'connection_not_found' }, local_binding_removed: true });
+    assert.equal((await saved()).connection_id, null);
+    assert.equal(await finish(await start()), 303);
+    assert.equal((await saved()).connection_id, 'grant-3');
     assert.ok(calls.every(call => call.body.user_id === 'demo-customer-user'));
   } finally {
     release.resolve();

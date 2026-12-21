@@ -81,8 +81,18 @@ export default defineConfig({
             return json(403, { detail: { code: 'connection_mismatch' } });
           }
           flow = null;
-          const result = await client.revoke(user, connection.connection_id);
-          connection = null; review = false; return json(200, { status: result.status });
+          review = true;
+          try {
+            const result = await client.revoke(user, connection.connection_id);
+            connection = null; review = false; return json(200, { status: result.status });
+          } catch (error) {
+            // No grant for this app and subject. Forget the unusable link without claiming revocation.
+            if (!(error instanceof ClonePredictionError && error.status === 404 && error.code === 'connection_not_found')) {
+              throw error;
+            }
+            connection = null; review = false;
+            return json(404, { detail: { code: error.code }, local_binding_removed: true });
+          }
         }
         if (url.pathname === '/api/clone/test-fault' && faultsEnabled) {
           if (!faults.has(body.fault)) return json(400, { detail: { code: 'invalid_test_fault' } });

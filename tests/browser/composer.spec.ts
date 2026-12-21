@@ -111,7 +111,42 @@ test('an unconfirmed disconnect stops reconnection without blocking manual send'
   expect(calls).toEqual(['revoke:grant']);
 });
 
-for (const [code, status] of [['context_changed_reconnect', 409], ['response_identity_mismatch', 502]] as const) {
+test('a missing grant only removes the local link and requires an explicit refresh', async ({ page }) => {
+  const calls: string[] = [];
+  let connection: string | null = 'gone';
+  await page.route('**/api/clone/state', route => route.fulfill({ json: { connection_id: connection } }));
+  await page.route('**/api/clone/predict', route => {
+    calls.push('predict:' + route.request().postDataJSON().connection_id);
+    return route.fulfill({ status: 404, json: { detail: { code: 'connection_not_found' } } });
+  });
+  await page.route('**/api/clone/disconnect', route => {
+    calls.push('revoke:' + route.request().postDataJSON().connection_id);
+    connection = null;
+    return route.fulfill({ status: 404, json: { detail: { code: 'connection_not_found' }, local_binding_removed: true } });
+  });
+  await page.route('**/api/clone/connect', route => {
+    calls.push('connect');
+    return route.fulfill({ json: { authorizeUrl: new URL('/?fixture=1', route.request().url()).href } });
+  });
+  await page.goto('/?connected=1');
+  const input = page.getByRole('textbox', { name: 'Instruction' });
+  await input.fill('manual');
+  await page.getByRole('button', { name: 'Disconnect and reconnect Clone' }).click();
+  await expect(page.getByRole('alert')).toContainText('Only the local link was removed. Revocation was not confirmed.');
+  await expect(page.getByTestId('connection')).toHaveText('Connection unavailable');
+  await input.press('Enter');
+  await expect(page.getByTestId('receipt-count')).toHaveText('1');
+  expect(calls).toEqual(['predict:gone', 'revoke:gone']);
+  await page.getByRole('button', { name: 'Refresh connection' }).click();
+  await expect(page.getByTestId('connection')).toHaveText('Product context');
+  await page.getByText('Optional personalization', { exact: true }).click();
+  await page.getByRole('button', { name: 'Connect Clone', exact: true }).click();
+  await expect(page).toHaveURL(/fixture=1/);
+  expect(calls).toEqual(['predict:gone', 'revoke:gone', 'connect']);
+});
+
+for (const [code, status] of [['context_changed_reconnect', 409], ['response_identity_mismatch', 502],
+  ['connection_revoked', 403]] as const) {
   test(`stops stale predictions and offers explicit reconnection on ${code}`, async ({ page }) => {
     const calls: string[] = [];
     await page.route('**/api/clone/state', route => route.fulfill({ json: { connection_id: 'grant' } }));

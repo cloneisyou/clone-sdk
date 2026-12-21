@@ -45,6 +45,8 @@ Offer Connect Clone without blocking the composer. Keep the pending login in the
 
 With **npm 0.8.1**, check the response body even on HTTP 200. Save only a `connected` exchange with nonempty `connection_id` and `profile_revision` strings and a positive integer `grant_revision`. Keep the old grant until revocation returns `status: "revoked"`. Only report feedback deletion on `status: "cleared"` with a nonnegative integer `deleted`, and event delivery on `status: "recorded"`. An incomplete response leaves the operation unconfirmed.
 
+A prediction can fail with `403 connection_revoked` or `404 connection_not_found`. Pause suggestions and offer review. A repeat revoke for the same app and user can still return `revoked`. If the **revoke** endpoint specifically returns `404 connection_not_found`, the app cannot address that grant for this user. Remove just the matching local link, explain that revocation was unconfirmed and let the user choose whether to reconnect. Retain the link for retry on other errors, including an unknown 404.
+
 ### Verify the session on every prediction
 
 This server module works with **npm 0.8.1**. Pass the authenticated subject and your server's stored exchange result. Pass `null` only when product context alone is intended. A failed lookup should stop the prediction. Supply `connection_id` in the composer's context from the state route so its controller can match the response.
