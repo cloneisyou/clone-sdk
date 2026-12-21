@@ -2,7 +2,7 @@
 
 Integrate next-prompt prediction and Tab completion in the existing composer. The recommended path offers [Connect Clone](https://clone.is/docs/personalization), reuses each user's approved connection and reports [their decisions](feedback.md) through the authenticated backend. Let people skip connection and continue with product context alone. Keep manual sending available. Automatic submission requires a separate user action and bounded scope.
 
-This guide targets **SDK 0.8.1**. Version 0.3.1 lacks the presentation, deadline and Clone mode options; inspect the installed version before using them. Onboarding documentation can change independently of that immutable package. Read this guide, [agent integration](agent-integration.md), [context mapping](context-mapping.md), [service boundaries](data-and-service.md), and the installed package's exported types and `openapi.json`. The types and schema define the wire contract. Do not stop after writing a plan or building a separate demo.
+This guide targets **npm 0.9.0 and Python 0.4.0**. Use the server helpers to verify each prediction against the signed-in user's saved connection. Onboarding documentation can change independently of that immutable package. Read this guide, [agent integration](agent-integration.md), [context mapping](context-mapping.md), [service boundaries](data-and-service.md), and the installed package's exported types and `openapi.json`. The types and schema define the wire contract. Do not stop after writing a plan or building a separate demo.
 
 ## Start from one prompt
 
@@ -59,7 +59,7 @@ For the explicitly chosen sandbox path, save the key and continue without a card
 Install the public npm package using the product's existing package manager:
 
 ```sh
-npm install --save-exact @clone-ai/prompt-prediction@0.8.1
+npm install --save-exact @clone-ai/prompt-prediction@0.9.0
 ```
 
 Commit the appropriate lockfile. Node 22.13+, ESM and React 18/19 are supported. Do not upgrade the entire host application without establishing compatibility. A Git submodule is not required.
@@ -67,18 +67,18 @@ Commit the appropriate lockfile. Node 22.13+, ESM and React 18/19 are supported.
 For a Python 3.11+ backend, install the server client separately:
 
 ```sh
-python -m pip install clone-sdk==0.3.1
+python -m pip install clone-sdk==0.4.0
 ```
 
 Use `CloneClient` or `AsyncCloneClient` from `clone_sdk` in your existing Python
 backend. The JavaScript package still supplies the composer UI. See the
-[Python guide](../python/README.md).
+[Python guide](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/python/README.md).
 
 For a checksum-verified GitHub archive, follow [download and install](releases.md#download-and-install). Consume the built package instead of copying SDK implementation files into the product. See [release access and CI](releases.md#release-access-and-ci) for repeatable installs.
 
 ## 3. Integrate with the product
 
-Follow [agent-integration.md](agent-integration.md) for the full backend routes, PKCE/session handling, errors, event attribution and acceptance cases. Use `CloneClient` from `@clone-ai/prompt-prediction/server` in JS/TS, or the published `clone_sdk` client in Python. For other backend languages, implement the same authenticated HTTP contract from `openapi.json`; do not introduce a second backend solely to use the client.
+Follow [agent-integration.md](agent-integration.md) for the full backend routes, PKCE/session handling, errors, event attribution and acceptance cases. Call `CloneClient.predictForSession` from `@clone-ai/prompt-prediction/server` in JS/TS or `predict_for_session` on a sync or async Python client. For other backend languages, implement the same authenticated HTTP contract from `openapi.json`; do not introduce a second backend solely to use the client.
 
 Locate the real composer and successful-send callback. Prefer the headless React hook for an existing native textarea. Use the optional adapter only for an existing compatible assistant-ui runtime. Rich-text/contenteditable inputs require a controller-based insertion/Undo adapter. Keep the customer's editor, attachment/mention support and keyboard behavior.
 

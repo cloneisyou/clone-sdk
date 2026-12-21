@@ -1,4 +1,4 @@
-# Unreleased
+# 0.9.0 and Python 0.4.0
 
 - Reject incomplete exchange responses before saving a connection. The JavaScript client also verifies revocation, feedback deletion and event acknowledgements.
 - Check predictions against the signed-in product user's saved connection with `CloneClient.predictForSession` in JavaScript and `predict_for_session` in Python, including async clients.

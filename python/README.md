@@ -12,7 +12,7 @@ product controls Send.
 Python 3.11+. Install `clone-sdk` from [PyPI](https://pypi.org/project/clone-sdk/).
 
 ```sh
-python -m pip install clone-sdk==0.3.1
+python -m pip install clone-sdk==0.4.0
 ```
 
 ## Connect a signed-in user
@@ -31,26 +31,27 @@ server. Each app needs its own approval for the selected sources.
    `Connection.model_validate(record)`. Return just the current connection ID
    to the composer. Do not log callback queries or put flows in browser storage.
 
-This backend function works with **PyPI 0.3.1**. Pass the stored connection for
-the authenticated user. Use `None` only for deliberate product-only predictions.
-A failed storage lookup should stop prediction.
+Pass the authenticated user ID and the connection loaded from that user's server
+session. Include the saved `connection_id` in the composer context. Use `None`
+only for deliberate product-only predictions. If loading the connection fails,
+stop the prediction.
 
 ```python
-from clone_sdk import CloneClient, CloneError, Connection
+from clone_sdk import AsyncCloneClient, CloneClient, Connection
 
 
 def predict_for_user(client: CloneClient, user_id: str, saved: Connection | None, body: dict):
-    if saved is not None and (not saved.connection_id or not saved.profile_revision or saved.grant_revision < 1):
-        raise CloneError("invalid_connection", 400)
-    connection_id = saved.connection_id if saved else None
-    grant = saved.grant_revision if saved else 0
-    if body.get("connection_id") != connection_id:
-        raise CloneError("connection_mismatch", 403)
-    result = client.predict(user_id, {**body, "connection_id": connection_id})
-    if result.grant_revision != grant or bool(result.profile_revision) != bool(saved):
-        raise CloneError("response_identity_mismatch", 502)
-    return result
+    return client.predict_for_session(user_id, saved, body)
+
+
+async def predict_for_user_async(client: AsyncCloneClient, user_id: str, saved: Connection | None, body: dict):
+    return await client.predict_for_session(user_id, saved, body)
 ```
+
+Both clients compare the request's connection ID with the saved connection,
+then verify the response identity and grant. Your backend owns authentication,
+storage and revocation. A connected record must include nonempty `connection_id`
+and `profile_revision` strings and a positive `grant_revision`.
 
 Check that the signed-in user and saved grant are still current before displaying
 a result. Treat `profile_revision` as opaque. A new nonempty value alone does
@@ -59,12 +60,6 @@ let the user review the changed sources. Never retry a failed connected request
 as a product-only prediction. On disconnect clear pending UI and feedback,
 call `client.revoke(user_id, saved.connection_id)` and remove the stored connection
 after confirmation.
-
-**Source checkout only, unreleased.** The equivalent call in this checkout is
-`client.predict_for_session(user_id, saved, body)` or
-`await client.predict_for_session(user_id, saved, body)` with `AsyncCloneClient`.
-The helper checks the server binding, response identity and grant. Your backend
-still provides authentication, durable storage and revocation.
 
 ## Product-only example
 
@@ -78,8 +73,9 @@ from uuid import uuid4
 from clone_sdk import CloneClient
 
 with CloneClient(os.environ["CLONE_APP_KEY"]) as client:
-    result = client.predict(
+    result = client.predict_for_session(
         "subject-from-your-authenticated-session",
+        None,
         {
             "request_id": str(uuid4()),
             "session_id": "conversation-001",
@@ -96,8 +92,8 @@ with CloneClient(os.environ["CLONE_APP_KEY"]) as client:
 ## Media context
 
 For selected local artifacts, `image_artifact(path, id="draft", revision="1")` prepares a bounded JPEG/PNG.
-Python SDK 0.3.1 supports original video/audio review with the matching API deployment.
-Install `clone-sdk[media]==0.3.1` from PyPI and call
+Python SDK 0.4.0 supports original video/audio review with the matching API deployment.
+Install `clone-sdk[media]==0.4.0` from PyPI and call
 `video_artifact(path, id="draft", revision="1")` to prepare the original video/audio and four preview frames, or `audio_artifact(...)` for a selected audio file.
 Pass the returned dictionary as the prediction request's `artifact`.
 Preparation is local. The subsequent explicit prediction uploads selected pixels and original media.
@@ -105,12 +101,12 @@ Both clients reject a media result unless its receipts match the supplied pixels
 On supported servers, inspect `artifact_review` for findings, time intervals and coverage.
 Do not assume complete playback or review of every frame. Add `artifact["criteria"]`
 entries with explicit IDs and text for requirements. Use preferences for optional
-guidance. See [context mappings](../docs/context-mapping.md).
+guidance. See [context mappings](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/docs/context-mapping.md).
 
 ## Request handling
 
 For FastAPI or other async servers, use `async with AsyncCloneClient(...)` and
-`await client.predict(...)`. Reuse a client for the application's lifetime and
+`await client.predict_for_session(...)`. Reuse a client for the application's lifetime and
 close it during shutdown. Media predictions automatically use a 180-second budget. For ordinary requests the async client enforces a total 15-second deadline,
 including body reads. The sync client uses 15-second per-I/O timeouts and checks
 the elapsed budget between response chunks. Both bound concurrency to 16 by

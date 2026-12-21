@@ -14,7 +14,7 @@ Use the same authenticated product user for [predictions](https://clone.is/docs/
 
 ## Host integration
 
-With **npm 0.8.1**, call `submitted(text)` after successful submission, while the tracker still represents the draft that was sent. For an asynchronous send, keep that draft's tracker and request ID separate from the next draft until the acknowledgement arrives. Ignore late acknowledgements after a user, thread or connection change.
+For synchronous sends, call `submitted(text)` after the host accepts the send, before clearing the draft. For [delayed sends](#delayed-sends), capture the draft with `prepareSubmission(text)` before starting the send.
 
 ```ts
 import { FeedbackTracker, createEventTransport } from '@clone-ai/prompt-prediction';
@@ -43,9 +43,9 @@ The authenticated host route calls `clone.recordEvent(session.user.id, body)`. P
 
 Call `feedback.reset()` on logout/account/thread/connection changes before rebinding context. Old-scope delivery is aborted and local attribution cleared. Undo back to the original draft or clearing removes attribution without calling it quality rejection. Submission and collection must never trigger a send.
 
-### Delayed sends in the source checkout
+### Delayed sends
 
-**Unreleased.** This checkout adds `prepareSubmission` for hosts that clear the editor or accept a new suggestion while a send is pending. Prepare it when the user explicitly chooses Send. Confirm only after your existing host send succeeds. In this example `host.send` resolves with an acknowledged task or throws on failure.
+If the editor can change while a send is pending, call `prepareSubmission` when the user explicitly chooses Send. Confirm only after your existing host send succeeds. In this example `host.send` resolves with an acknowledged task or throws on failure.
 
 ```ts
 async function onSend(text: string) {

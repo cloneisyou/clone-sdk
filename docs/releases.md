@@ -4,6 +4,12 @@
 
 During 0.x, breaking public contract changes increment the minor version; compatible fixes increment the patch. Once 1.0 is reached, use SemVer major/minor/patch rules. The public contract includes exported types and documented behavior such as Tab insertion, events, cancellation, and submission ownership. Never overwrite a published version or move its tag.
 
+## SDK 0.9.0 and Python 0.4.0
+
+Use [`predictForSession`](agent-integration.md#verify-the-session-on-every-prediction) or [`predict_for_session`](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/python/README.md) to check a prediction against the signed-in user's saved connection. Both clients reject incomplete connection records. If you previously stored just an ID, save the complete, validated exchange result before enabling connected predictions. Request a new connection if the original grant is unavailable.
+
+The JavaScript client also checks revocation, event and feedback deletion acknowledgements before returning success. Update any fixtures or proxies that omit these response fields. Use [`prepareSubmission`](feedback.md#delayed-sends) for asynchronous sends and `CloneComposerInput.onValueChange` to observe edits and insertions in assistant-ui.
+
 ## SDK 0.8.1 and Python 0.3.1
 
 Prediction events accept optional `anchor` and `artifact_revision` identifiers. Media requests accept M4V and AVI MIME types, and the Python video helper reports them for the corresponding file extensions.
@@ -25,44 +31,46 @@ Version 0.7.0 publishes the JavaScript SDK as `@clone-ai/prompt-prediction` and 
 
 ## Download and install
 
-The current release is [v0.8.1](https://github.com/cloneisyou/clone-sdk/releases/tag/v0.8.1). Install its public npm package with your existing package manager:
+For [v0.9.0](https://github.com/cloneisyou/clone-sdk/releases/tag/v0.9.0), install the packages you need and commit the lockfile.
 
 ```sh
-npm install --save-exact @clone-ai/prompt-prediction@0.8.1
+npm install --save-exact @clone-ai/prompt-prediction@0.9.0
+# For a Python backend
+python -m pip install clone-sdk==0.4.0
 ```
 
-Commit the lockfile. To install a checksum-verified GitHub archive instead, download its `.tgz` and `.sha256` into `vendor/clone-sdk`.
+To install the JavaScript SDK from a checksum-verified GitHub archive, download its `.tgz` and `.sha256` into `vendor/clone-sdk`.
 
 This repository is public; downloads require no GitHub credential:
 
 ```sh
 mkdir -p vendor/clone-sdk
-release_url=https://github.com/cloneisyou/clone-sdk/releases/download/v0.8.1
-curl --fail --location "$release_url/clone-ai-prompt-prediction-0.8.1.tgz" \
-  --output vendor/clone-sdk/clone-ai-prompt-prediction-0.8.1.tgz
-curl --fail --location "$release_url/clone-ai-prompt-prediction-0.8.1.tgz.sha256" \
-  --output vendor/clone-sdk/clone-ai-prompt-prediction-0.8.1.tgz.sha256
+release_url=https://github.com/cloneisyou/clone-sdk/releases/download/v0.9.0
+curl --fail --location "$release_url/clone-ai-prompt-prediction-0.9.0.tgz" \
+  --output vendor/clone-sdk/clone-ai-prompt-prediction-0.9.0.tgz
+curl --fail --location "$release_url/clone-ai-prompt-prediction-0.9.0.tgz.sha256" \
+  --output vendor/clone-sdk/clone-ai-prompt-prediction-0.9.0.tgz.sha256
 ```
 
 If GitHub reports restricted access, use an account with repository read access:
 
 ```sh
-gh release download v0.8.1 --repo cloneisyou/clone-sdk \
-  --pattern 'clone-ai-prompt-prediction-0.8.1.tgz*' --dir vendor/clone-sdk
+gh release download v0.9.0 --repo cloneisyou/clone-sdk \
+  --pattern 'clone-ai-prompt-prediction-0.9.0.tgz*' --dir vendor/clone-sdk
 ```
 
 Then verify and install with your existing package manager:
 
 ```sh
-(cd vendor/clone-sdk && shasum -a 256 -c clone-ai-prompt-prediction-0.8.1.tgz.sha256)
-npm install ./vendor/clone-sdk/clone-ai-prompt-prediction-0.8.1.tgz
+(cd vendor/clone-sdk && shasum -a 256 -c clone-ai-prompt-prediction-0.9.0.tgz.sha256)
+npm install ./vendor/clone-sdk/clone-ai-prompt-prediction-0.9.0.tgz
 ```
 
 On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`. Commit the lockfile. Do not put access tokens in package URLs or lockfiles.
 
 ## Prepare a release
 
-1. Update `package.json`, `CHANGELOG.md`, and versioned download links in the README.
+1. Update `package.json`, `CHANGELOG.md`, install examples and versioned download links. For a Python release, update `python/pyproject.toml`, `python/uv.lock` and `__version__` in `python/src/clone_sdk/__init__.py` together.
 2. Generate types, run unit/browser/packaged consumer tests, and check dependencies.
 3. Run `pnpm check:public` and review the full staged diff, author metadata, generated output, and tarball contents against the [public documentation boundary](../CONTRIBUTING.md#public-documentation-boundary). Secret scanning alone is insufficient. A visibility change also exposes earlier repository records; review all refs, pull requests, releases, Actions artifacts and logs before changing visibility. Never import private Git history into a new public repository.
 4. Commit the SDK files, wait for CI, and create a matching `v<package version>` tag at that verified commit.
