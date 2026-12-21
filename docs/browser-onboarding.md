@@ -62,7 +62,7 @@ The free sandbox path shows installation after the key is saved and does not cal
 
 After verified company billing, or an explicitly selected sandbox path, continue [package installation](start.md#2-obtain-and-install-the-package) and [integration](start.md#3-integrate-with-the-product) without asking for another setup prompt. The finished product must predict without showing Connect Clone first. If an end user chooses optional **Connect Clone** in settings, they separately sign in and consent to selected synced sources. App registration does not grant that consent. Do not preselect private context or claim connected tests passed without an authorized connection.
 
-Return the implemented files and test results, plus any exact outstanding authentication, secret-transfer, service-access or deployment dependency. Distinguish a verified existing-account flow from a fresh-account flow. Follow the [release access instructions](releases.md#release-access-and-ci) if GitHub access is restricted. No `npx` bootstrap command or docs MCP is currently supplied.
+Return the implemented files and test results, plus any exact outstanding authentication, secret-transfer, service-access or deployment dependency. Distinguish a verified existing-account flow from a fresh-account flow. Follow the [release access instructions](releases.md#release-access-and-ci) if GitHub access is restricted.
 
 ## Paid billing requires the customer's explicit consent
 

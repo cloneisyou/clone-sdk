@@ -1,6 +1,6 @@
 # Instructions for the customer's integration agent
 
-Implement next-prompt prediction and Tab Completion in the existing customer composer using product context by default, preserving its submission behavior. No Clone end-user account, consent screen or callback is required for this basic path. Offer Clone personalization separately in settings only if desired. Read `README.md`, exported types and `openapi.json`. Do not infer that the customer uses assistant-ui just because the optional adapter exists.
+Add next-prompt prediction and Tab completion to the existing composer. Offer [Connect Clone](https://clone.is/docs/personalization) so a user can authorize selected context once and reuse it on later requests. Keep the current conversation, editor and explicit send action in the product. Support product context alone when the user skips connection. Read the [integration guide](https://clone.is/docs), exported types and [API reference](https://clone.is/docs/api-reference).
 
 Begin with [start.md](start.md), which covers agent-led self-service app registration and callback updates. This guide supplies the detailed implementation contract for SDK 0.8.1. Verify installed types; 0.3.1 has no typewriter option or Clone mode.
 
@@ -22,27 +22,66 @@ Import `CloneClient` and `ConnectionFlow` from `@clone-ai/prompt-prediction/serv
 const clone = new CloneClient({ apiKey: process.env.CLONE_APP_KEY!, baseUrl: process.env.CLONE_API_URL! });
 ```
 
-Implement the basic routes in your existing authenticated backend. Check your normal CSRF/origin requirements on mutations. Limit body size to 300 KB. Never log request bodies, app keys or completion text. Derive `userId` from the customer's authenticated server session, never from browser input. The app key isolates the customer app; the server identity isolates its users.
+Implement the following routes in the existing authenticated backend. Apply your normal CSRF and origin checks on mutations. Validate bodies against the public schema and enforce a size limit appropriate to your enabled features. Never log request bodies, app keys or completion text. Derive `userId` from the signed-in product session. Use a stable, opaque subject unique within the app, including across tenants.
 
 | Customer route | Implementation |
 |---|---|
-| POST `/api/clone/predict` | Read typed `CompletionRequest`, call `clone.predict(session.user.id, body, {signal})`. With no optional personalization configured, require `connection_id` to be absent/null. Preserve status and safe `{detail:{code}}` errors. Forward disconnect cancellation. |
-| POST `/api/clone/events` | Read `{event_id, request_id, kind}` and call `clone.recordEvent(session.user.id, body)`. Preserve the same event ID on retries. Do not include message text. Events do not change billing and do not require a Clone connection. |
+| POST `/api/clone/predict` | Load the user's saved grant, verify the request's `connection_id` and forward the authenticated request as shown below. Preserve safe error codes and disconnect cancellation. |
+| POST `/api/clone/events` | Validate the [event](feedback.md) against the authenticated subject, originating request and consent. Call `clone.recordEvent(session.user.id, body)`. Preserve the event ID and body on retries. |
+| POST `/api/clone/clear-feedback` | Call `clone.clearFeedback(session.user.id)` for the signed-in user. Reset local feedback attribution and pending candidates. |
 
 Basic requests omit `connection_id` or set it to null. Supply recent `messages`, selected `artifact` text and, optionally, up to 4,000 characters of `user_preferences` from the product's own permitted data for this user. Update `context_revision` on preference changes. Basic predictions use the context in that request and do not require a Clone end-user account. Its response has `connection_id: null`, `profile_revision: ""`, and `grant_revision: 0`.
 
-### Optional Clone personalization
+### Connect a user
 
-Add the following routes only when offering Connect Clone. Place it in optional settings, not in front of the composer. Store connection and flow by the **current authenticated user**, never process-globally.
+Offer Connect Clone without blocking the composer. Keep the pending login in the initiating server session. Persist a successful exchange by **app and authenticated product user** so future sessions can reuse the approved grant. Do not infer a Clone identity from an email address. Each app needs separate user approval.
 
 | Customer route | Implementation |
 |---|---|
 | POST `/api/clone/connect` | `clone.connect(session.user.id, registeredCallbackUrl)`. Keep the returned `flow` in the server session for ten minutes; send only `authorizeUrl` to the browser. |
-| GET your callback | Load and atomically consume the unexpired `flow` from the same session, call `clone.exchange(flow, new URL(request.url).searchParams, session.user.id)`, and persist `connection_id` by user. Reject reused flow; redirect to a clean URL. Set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |
-| GET `/api/clone/state` | Return only this user's saved optional connection ID or null. |
+| GET your callback | Atomically consume the unexpired `flow` from that session. Call `clone.exchange(flow, new URL(request.url).searchParams, session.user.id)` and save the returned connection, including its grant and profile revisions. Reject reused flows and redirect to a clean URL. Set `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. |
+| GET `/api/clone/state` | Return this user's saved connection ID or null. If review is required, expose that status too. Keep the flow and verifier private. |
 | POST `/api/clone/disconnect` | Clear the client candidate immediately, revoke this user's saved connection through `clone.revoke`, and remove it from server storage after success. New requests can then use product context. Resolve an uncertain revoke with current state before reporting successful disconnection. |
 
-For prediction, match any supplied connection ID to the server session's saved connection before forwarding. Never accept another user's connection from the browser. A request with an explicitly invalid, expired, revoked or stale connection must fail rather than silently switch to basic mode. Clear the unusable connection/candidate; the host can enter basic mode for subsequent newly initiated requests. Do not automatically retry failed personalized work without its connection, create a second billed request, or reuse a request ID across modes.
+### Verify the session on every prediction
+
+This server module works with **npm 0.8.1**. Pass the authenticated subject and your server's stored exchange result. Pass `null` only when product context alone is intended. A failed lookup should stop the prediction. Supply `connection_id` in the composer's context from the state route so its controller can match the response.
+
+```js
+import { ClonePredictionError } from '@clone-ai/prompt-prediction';
+import { CloneClient } from '@clone-ai/prompt-prediction/server';
+
+const clone = new CloneClient({
+  apiKey: process.env.CLONE_APP_KEY,
+  baseUrl: 'https://api.clone.is',
+});
+
+export async function predictForUser(userId, saved, body, signal) {
+  if (saved !== null && (saved?.status !== 'connected' || !saved.connection_id ||
+      !saved.profile_revision || !Number.isSafeInteger(saved.grant_revision) || saved.grant_revision < 1)) {
+    throw new ClonePredictionError('invalid_connection', 400);
+  }
+  const id = saved?.connection_id ?? null;
+  const grant = saved?.grant_revision ?? 0;
+  if ((body.connection_id ?? null) !== id) {
+    throw new ClonePredictionError('connection_mismatch', 403);
+  }
+  const result = await clone.predict(userId, { ...body, connection_id: id }, { signal });
+  if (result.request_id !== body.request_id || result.session_id !== body.session_id ||
+      result.draft_revision !== body.draft.revision || result.context_revision !== body.context_revision ||
+      result.connection_id !== id || result.grant_revision !== grant ||
+      typeof result.profile_revision !== 'string' || Boolean(result.profile_revision) !== Boolean(saved)) {
+    throw new ClonePredictionError('response_identity_mismatch', 502);
+  }
+  return result;
+}
+```
+
+**Source checkout only, unreleased.** Replace the function body with `return clone.predictForSession(userId, saved, body, { signal })` when using this checkout. The Python equivalent is `client.predict_for_session(user_id, saved, body)`. Neither helper manages your session store.
+
+Recheck the active user and grant after awaiting a prediction. Discard the result if either changed. Keep the controller's context, revision and expiry checks. A nonempty `profile_revision` can change while the same grant remains valid. Treat it as opaque. A changed value alone requires no login. On `409 context_changed_reconnect`, hide the candidate and invite the user to review the changed sources. On a mismatch, refresh trusted state. Never silently replace the saved grant with browser input or retry a failed personalized request as a product-only prediction.
+
+A new exchange creates a separate grant. The demo offers **Disconnect and reconnect Clone** so the user can explicitly revoke the old connection before starting fresh consent. Keep manual sending available while the connection is under review. Make sure a stale browser tab cannot disconnect a different grant.
 
 `CloneClient` overwrites any body `user_id` with the server identity. It does not implement your authentication, CSRF checks, connection storage or session expiry. `ConnectionFlow` contains a PKCE verifier and must stay server-side. Do not embed it in a URL or browser localStorage. See `examples/react/vite.config.ts` in the source bundle for an executable **loopback fixture** backend; its fixed identity and in-memory storage are intentionally unsuitable for production.
 
@@ -66,11 +105,11 @@ Ask whether the customer wants to expose Clone mode separately from manual Tab c
 
 ## Observation events
 
-Wire `onEvent` for `presented`, `accepted` and `dismissed`. The host records `edited` only after the user changes an accepted draft, and `submitted` only from its existing successful submission callback. Never send a message to obtain telemetry. The executable example includes `examples/react/composer-events.ts`: observe the pre-insertion value when `accepted` arrives, feed native input changes (and controlled `onValueChange`) to the tracker, and call `submitted(text)` once the host accepts an explicit send. Reset attribution on account, connection, thread or artifact-context changes. The assistant-ui example uses the same input observer and its runtime `onNew` callback.
+Wire `onEvent` for `presented`, `accepted` and `dismissed`. Feed the tracker the pre-insertion draft and each later change, including Undo. Capture `rejected` only when someone explicitly rejects a suggestion. Record `submitted` only after the host accepts an explicit send. Use the original request ID to report an observed task `outcome` separately. Reset attribution on account, connection, thread or artifact-context changes. See [feedback integration](feedback.md) for delayed acknowledgements and opt-in text.
 
-Use the bubbling `onInput` observer shown in the example. Updating observation state in `onInputCapture` can restore a controlled textarea's old value before its `onChange` handler receives the edit. Test the exact text after the first character typed following Tab, including a space or punctuation, and verify that submitted text reaches the next prediction request.
+Use `onValueChange` for a controlled textarea, including insertions that produce no native input event. For assistant-ui on npm 0.8.1, observe the host runtime's applied values. **Source checkout only, unreleased.** `CloneComposerInput` also accepts an optional `onValueChange` observer in this checkout. Updating observation state in `onInputCapture` can restore a controlled textarea's old value before its `onChange` handler receives the edit. Test the first character typed after Tab and verify that submitted text reaches the next prediction request.
 
-The example distinguishes the SDK insertion from a later edit, removes attribution after clearing or Undo back to the original draft, and associates a submission with the most recently accepted suggestion. It does not measure how much suggested text remains or every suggestion used in a draft. `presented` means the controller offered a candidate; it does not prove the user read it. Adapt these observation boundaries explicitly if your editor behaves differently. No draft or completion text is included in the transmitted `{event_id, request_id, kind}`.
+The example distinguishes the SDK insertion from a later edit, removes attribution after clearing or Undo back to the original draft, and associates a submission with the most recently accepted suggestion. It does not measure how much suggested text remains or every suggestion used in a draft. `presented` means the controller offered a candidate. An explicit user decision is separate evidence. No prompt text is included in ordinary behavior events. Guidance and edited submission text each require content opt-in.
 
 Telemetry is best effort and must not block input or send. The example shows local `pending`/`recorded`/`failed` delivery receipts; fixture receipts are labelled separately. SDK 0.8.1 uses bounded retries with the same event ID/body; it does not persist a durable retry queue. Reset the tracker on account/context changes to abort old-scope delivery. Report failed/missing deliveries instead of treating them as zero engagement. Verify acceptance without send, edited submission, Undo followed by an unrelated manual send, context change, telemetry failure, duplicate delivery, and unchanged billable usage. These event records alone do not establish coverage, usefulness, suggestion quality or human acceptance.
 

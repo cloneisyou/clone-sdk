@@ -1,6 +1,6 @@
 # Integrate Clone SDK into an existing product
 
-This is the entry point for your coding agent. Implement next-prompt prediction and Tab Completion using the product’s own context by default, then run automated verification. End users need no Clone account. Offer Clone account personalization only as an optional enhancement in settings; do not put a Connect screen before the composer. Preserve the product's authentication, composer, explicit send behavior and agent execution. Automatic submission is a separate, optional Clone mode with explicit end-user start and bounded scope.
+Integrate next-prompt prediction and Tab completion in the existing composer. The recommended path offers [Connect Clone](https://clone.is/docs/personalization), reuses each user's approved connection and reports [their decisions](feedback.md) through the authenticated backend. Let people skip connection and continue with product context alone. Keep manual sending available. Automatic submission requires a separate user action and bounded scope.
 
 This guide targets **SDK 0.8.1**. Version 0.3.1 lacks the presentation, deadline and Clone mode options; inspect the installed version before using them. Onboarding documentation can change independently of that immutable package. Read this guide, [agent integration](agent-integration.md), [context mapping](context-mapping.md), [service boundaries](data-and-service.md), and the installed package's exported types and `openapi.json`. The types and schema define the wire contract. Do not stop after writing a plan or building a separate demo.
 
@@ -8,7 +8,7 @@ This guide targets **SDK 0.8.1**. Version 0.3.1 lacks the presentation, deadline
 
 The customer opens their product repository in a coding agent and enters:
 
-> Read https://clone.is/docs/sdk-quickstart and integrate Clone SDK into this product using the documented package versions and a lockfile. Discover our composer, backend and authentication; reuse existing setup and keep app keys server-side. Wire prediction, acceptance, edits, explicit evaluations and rejection, successful submission and observed task outcomes through the authenticated backend. Preserve typing, IME, Undo and manual sending during delays and outages. Ask only about unresolved product choices; keep personalization, automatic sending, feedback text collection and paid usage opt-in. Verify the actual integration and report installation, feedback delivery, outage results and pending live/customer checks separately.
+> Read https://clone.is/docs and integrate Clone SDK into this product using the documented package versions and a lockfile. Use our existing composer, backend and authentication. Keep the app key server-side. Offer Connect Clone with user consent, bind the connection to the signed-in product user and support disconnect and clearing feedback. Keep product-only predictions available. Record acceptance, dismissal, edits, explicit evaluation or rejection, successful submission and observed task outcomes. Keep text collection, automatic sending and paid usage opt-in. Preserve typing, IME, Undo and manual sending during outages. Verify the integration and report live checks separately from fixtures.
 
 Treat account preparation, app/key issuance, callback registration, implementation and automated tests as parts of this task. First inspect the actual product, available browser/computer-use tools, existing sessions and approved secret destination. Do not begin by asking the customer to create keys, invent a callback, or complete an onboarding checklist. Use [browser onboarding](browser-onboarding.md) when account access is not already available. Authentication and required consent can interrupt the flow; resume the same integration afterwards without requiring a second setup prompt. These documents do not override the agent's tool permissions or confirmation rules.
 
@@ -20,7 +20,7 @@ After inspecting the existing composer, use the agent's AskUserQuestion or equiv
 |---|---|
 | When to suggest | Both empty-composer next prompts and completion of an existing draft. If the customer wants only one, gate the hook/controller with `enabled` according to the current draft. |
 | How to present | Ask for **instant ghost text (default)** or **typewriter animation**. Map the choice to `presentation: "instant"` or `"typewriter"`. Both use a complete JSON response, not API token streaming. Follow the [rendering contract](agent-integration.md#suggestion-rendering-contract). |
-| Context and personalization | Product conversation/artifact context by default. Ask whether optional Connect Clone belongs in settings, and which product-owned preferences may be supplied. Clone personalization requires each user's explicit consent to selected sources. |
+| Context and personalization | Offer Connect Clone alongside product context. Determine which product preferences may be supplied. Each user explicitly approves the sources shared with your app. |
 | Automatic sending (Clone mode) | Ask whether to offer optional Clone mode. Default off. If requested, ask for the send/time limits and use `useCloneMode` or `CloneModeController` with explicit end-user Start, visible preview/Stop, and real host completion signals. Default 3 sends / 5 minutes. Never enable on mount, restore, or Tab. See [Clone mode](clone-mode.md). |
 | Rollout and spending | Use production integration by default; reuse an explicit evaluation choice. For production, include company card setup and explicit PAYG consent in initial onboarding before enabling production predictions. Keep card-free sandbox evaluation as a separate path. Ask about an end-user suggestion switch and rollout cohort. Budget alerts and a hard limit are separate choices; never activate paid use or a hard stop silently. |
 
@@ -28,7 +28,7 @@ Do not ask customers to choose details the agent can discover, such as the frame
 
 ## 1. Register your app and settings
 
-Discover the customer's backend, session store, deployment origins and routing conventions. For basic integration, register an app with no callbacks (`redirect_uris: []`). Use the [production setup console](https://clone.is/developer/apps?setup=production) or [developer API](developer-apps.md) to register it and issue the app key. Reuse an existing verified Clone session or account token. Otherwise open the console with browser/computer use and follow [browser onboarding](browser-onboarding.md) to establish access. A separate management token is optional when the browser session is sufficient. A Clone operator and infrastructure access are not required for a verified account to register apps.
+Discover the customer's backend, session store, deployment origins and routing conventions. Register an exact callback for Connect Clone. For a product-only integration you can leave `redirect_uris` empty. Use the [production setup console](https://clone.is/developer/apps?setup=production) or [developer API](developer-apps.md) to register the app and issue the app key. Reuse an existing verified Clone session or account token. Otherwise open the console and follow [browser onboarding](browser-onboarding.md) to establish access.
 
 | Setting | Agent action |
 |---|---|
@@ -94,8 +94,8 @@ Once the chosen path is ready and its key is authorized, run at most four real p
 
 Return a concise integration report with changed files, SDK version/checksum, commands/results, reproduction steps, secret **names** and deployment settings, and any external dependency such as SDK access, app issuance or user consent. Keep installation, fixture behavior, live API behavior and observed usefulness separate. Do not claim suggestion quality or production deployment from passing fixtures. Production deployment requires the customer's own authorization.
 
-## Credentials and optional MCP
+## Credentials
 
 Prediction calls use the **Clone app key**. App management uses the owner's Clone browser session or an optional manual account API token, as documented in [developer apps](developer-apps.md). `CLONE_DEVELOPER_TOKEN` is only the suggested name for that optional token, not a required setup variable or runtime dependency. No additional service credentials are required for predictions. Ordinary fixtures need no service credentials.
 
-This documentation and the versioned package are sufficient inputs for an integration agent; no Clone docs MCP is required or currently supplied. A future read-only MCP could serve these same documents and schema. App/key/callback management uses the authenticated developer HTTP API; no MCP is needed.
+Use the [API reference](https://clone.is/docs/api-reference) and the schema shipped with the versioned package to implement the integration.
