@@ -1,3 +1,11 @@
+# 0.9.0 and Python 0.4.0
+
+- Reject incomplete exchange responses before saving a connection. The JavaScript client also verifies revocation, feedback deletion and event acknowledgements.
+- Check predictions against the signed-in product user's saved connection with `CloneClient.predictForSession` in JavaScript and `predict_for_session` in Python, including async clients.
+- Use `FeedbackTracker.prepareSubmission` to associate a delayed send acknowledgement and its observed task result with the original suggestion. Resetting the tracker invalidates pending submissions.
+- Observe assistant-ui edits and fallback insertions through the optional `CloneComposerInput.onValueChange` callback.
+- Demonstrate the connection and feedback flow with React and assistant-ui. The local fixture can simulate task results.
+
 # 0.8.1 and Python 0.3.1
 
 - Prediction events accept optional `anchor` and `artifact_revision` identifiers. Media requests accept M4V and AVI MIME types, and the Python video helper reports them for the corresponding file extensions.

@@ -8,6 +8,14 @@ type Observation = { request_id: string; kind: 'presented' | 'accepted' | 'dismi
 export type FeedbackEvaluation = Pick<FeedbackEvent, 'rating' | 'reason' | 'guidance' | 'content_opt_in'>;
 export type FeedbackReceipt = { event_id: string; request_id: string; kind: FeedbackEvent['kind'];
   observed_at: number; status: 'recorded' | 'failed' | 'cancelled' };
+type Origin = 'human' | 'accepted_prediction' | 'edited_prediction';
+type Attribution = { requestId: string; submitted: boolean };
+export interface PendingSubmission {
+  /** After the host accepts the send. Null means this send is stale or already confirmed. */
+  confirm(): Origin | null;
+  /** After confirmation, report one observed host result for this prediction. */
+  outcome(result: 'succeeded' | 'failed'): string | undefined;
+}
 
 /** Browser -> authenticated host proxy. No app key belongs in this transport. */
 export function createEventTransport(url: string, options: {
@@ -48,7 +56,7 @@ export function createEventTransport(url: string, options: {
 
 /** Attribution is local. Text collection is off unless explicitly enabled. */
 export class FeedbackTracker {
-  private accepted: { requestId: string; before: string; inserted: string | null; edited: boolean } | null = null;
+  private accepted: { source: Attribution; before: string; inserted: string | null; edited: boolean } | null = null;
   private scope = new AbortController();
   constructor(private readonly deliver: (event: FeedbackEvent, options: { signal: AbortSignal }) => unknown,
     private readonly options: {
@@ -72,7 +80,9 @@ export class FeedbackTracker {
   }
 
   observe(event: Observation, before: string) {
-    if (event.kind === 'accepted') this.accepted = { requestId: event.request_id, before, inserted: null, edited: false };
+    if (event.kind === 'accepted') this.accepted = {
+      source: { requestId: event.request_id, submitted: false }, before, inserted: null, edited: false,
+    };
     this.emit(event.request_id, event.kind);
   }
   input(value: string) {
@@ -82,19 +92,44 @@ export class FeedbackTracker {
     if (!value.trim() || value === accepted.before) { this.accepted = null; return; }
     if (value !== accepted.inserted && !accepted.edited) {
       accepted.edited = true;
-      this.emit(accepted.requestId, 'edited');
+      this.emit(accepted.source.requestId, 'edited');
     }
   }
-  /** Call only AFTER the host successfully accepts the user's explicit send. */
-  submitted(value: string): 'human' | 'accepted_prediction' | 'edited_prediction' {
+  /** Snapshot before an asynchronous send. A failed send needs no confirmation and emits nothing. */
+  prepareSubmission(value: string): PendingSubmission {
     const accepted = this.accepted;
-    this.accepted = null;
-    if (!accepted || accepted.inserted === null || !value.trim() || value === accepted.before) return 'human';
-    const origin = value === accepted.inserted ? 'accepted_prediction' : 'edited_prediction';
-    this.emit(accepted.requestId, 'submitted', { submission_origin: origin,
-      ...(origin === 'edited_prediction' && this.options.collectSubmittedText && Array.from(value).length <= 4000
-        ? { final_text: value, content_opt_in: true } : {}) });
-    return origin;
+    const origin = !accepted || accepted.inserted === null || !value.trim() || value === accepted.before
+      ? 'human' : value === accepted.inserted ? 'accepted_prediction' : 'edited_prediction';
+    const text = origin === 'edited_prediction' && this.options.collectSubmittedText && Array.from(value).length <= 4000
+      ? value : undefined;
+    return this.pending(accepted?.source, origin, text);
+  }
+  private pending(source: Attribution | undefined, origin: Origin, text?: string): PendingSubmission {
+    const signal = this.scope.signal;
+    let state: 'pending' | 'confirmed' | 'done' = 'pending';
+    return {
+      confirm: () => {
+        if (signal.aborted || state !== 'pending' || source?.submitted) return null;
+        if (this.accepted?.source === source) this.accepted = null;
+        state = 'confirmed';
+        if (source && origin !== 'human') {
+          source.submitted = true;
+          this.emit(source.requestId, 'submitted', { submission_origin: origin,
+            ...(text && this.options.collectSubmittedText ? { final_text: text, content_opt_in: true } : {}) });
+          text = undefined;
+        }
+        return origin;
+      },
+      outcome: result => {
+        if (signal.aborted || state !== 'confirmed' || !source || origin === 'human') return;
+        state = 'done';
+        return this.outcome(source.requestId, result);
+      },
+    };
+  }
+  /** Call only AFTER a synchronous send succeeds, before the next draft changes. */
+  submitted(value: string): Origin {
+    return this.prepareSubmission(value).confirm() ?? 'human';
   }
   /** An explicit quality decision, separate from Escape, blur and expiry. */
   rejected(requestId: string, evaluation: FeedbackEvaluation = {}) { return this.evaluate(requestId, 'rejected', evaluation); }

@@ -45,6 +45,72 @@ describe('feedback attribution and collection', () => {
     expect(events.at(-1)).toMatchObject({ submission_origin: 'accepted_prediction' });
     expect(events.at(-1)).not.toHaveProperty('final_text');
   });
+  it('binds delayed acknowledgement and outcome to the sent draft while a new one is being edited', () => {
+    const events: FeedbackEvent[] = [];
+    const tracker = new FeedbackTracker(event => events.push(event));
+    tracker.observe({ request_id: 'first', kind: 'accepted' }, 'draft');
+    tracker.input('draft one'); tracker.input('draft edited');
+    const first = tracker.prepareSubmission('draft edited');
+    const duplicate = tracker.prepareSubmission('draft edited');
+    expect(first.outcome('succeeded')).toBeUndefined();
+    expect(events.map(event => event.kind)).toEqual(['accepted', 'edited']);
+    tracker.input('');
+    tracker.observe({ request_id: 'second', kind: 'accepted' }, '');
+    tracker.input('two');
+    expect(first.confirm()).toBe('edited_prediction');
+    expect(first.confirm()).toBeNull();
+    expect(duplicate.confirm()).toBeNull();
+    expect(duplicate.outcome('succeeded')).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ kind: 'submitted', request_id: 'first', submission_origin: 'edited_prediction' });
+    expect(events.at(-1)).not.toHaveProperty('final_text');
+    expect(tracker.submitted('two')).toBe('accepted_prediction');
+    expect(events.at(-1)).toMatchObject({ kind: 'submitted', request_id: 'second' });
+    expect(first.outcome('failed')).toBeTruthy();
+    expect(first.outcome('succeeded')).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ kind: 'outcome', request_id: 'first', outcome: 'failed' });
+    expect(events).toHaveLength(6);
+  });
+  it('allows retry after a host failure, and keeps manual sends independent', () => {
+    const events: FeedbackEvent[] = [];
+    const tracker = new FeedbackTracker(event => events.push(event));
+    const manual = tracker.prepareSubmission('human text');
+    tracker.observe({ request_id: 'first', kind: 'accepted' }, '');
+    tracker.input('one');
+    expect(manual.confirm()).toBe('human');
+    expect(manual.outcome('succeeded')).toBeUndefined();
+    tracker.prepareSubmission('one'); // no host acknowledgement
+    expect(events.map(event => event.kind)).toEqual(['accepted']);
+    expect(tracker.prepareSubmission('one').confirm()).toBe('accepted_prediction');
+    expect(events.map(event => event.kind)).toEqual(['accepted', 'submitted']);
+  });
+  it.each([true, false])('requires text consent at send and confirmation (initial consent %s)', initial => {
+    const events: FeedbackEvent[] = [];
+    const options = { collectSubmittedText: initial };
+    const tracker = new FeedbackTracker(event => events.push(event), options);
+    tracker.observe({ request_id: 'first', kind: 'accepted' }, '');
+    tracker.input('one'); tracker.input('private edit');
+    const sent = tracker.prepareSubmission('private edit');
+    options.collectSubmittedText = !initial;
+    expect(sent.confirm()).toBe('edited_prediction');
+    expect(events.at(-1)).not.toHaveProperty('final_text');
+    expect(events.at(-1)).not.toHaveProperty('content_opt_in');
+  });
+  it('invalidates a delayed send and pending outcome on reset', () => {
+    const events: FeedbackEvent[] = [];
+    const tracker = new FeedbackTracker(event => events.push(event), { collectSubmittedText: true });
+    tracker.observe({ request_id: 'first', kind: 'accepted' }, '');
+    tracker.input('one');
+    const first = tracker.prepareSubmission('one');
+    first.confirm();
+    tracker.observe({ request_id: 'second', kind: 'accepted' }, '');
+    tracker.input('two'); tracker.input('edited two');
+    const second = tracker.prepareSubmission('edited two');
+    tracker.reset();
+    expect(second.confirm()).toBeNull();
+    expect(second.outcome('succeeded')).toBeUndefined();
+    expect(first.outcome('failed')).toBeUndefined();
+    expect(events.map(event => event.kind)).toEqual(['accepted', 'submitted', 'accepted', 'edited']);
+  });
   it('keeps dismiss, explicit rejection, evaluation and observed task outcome distinct', () => {
     const events: FeedbackEvent[] = [];
     const tracker = new FeedbackTracker(event => events.push(event));

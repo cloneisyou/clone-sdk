@@ -121,6 +121,30 @@ def _identity(result: Prediction, request: Mapping[str, Any]) -> Prediction:
     return result
 
 
+def _session_request(connection: Connection | None, request: Mapping[str, Any]) -> dict:
+    if connection is not None and (
+        not isinstance(connection, Connection)
+        or connection.status != "connected"
+        or not connection.connection_id
+        or not connection.profile_revision
+        or connection.grant_revision < 1
+    ):
+        raise CloneError("invalid_connection", 400)
+    if not isinstance(request, Mapping) or not isinstance(request.get("draft"), Mapping):
+        raise CloneError("invalid_request", 400)
+    connection_id = connection.connection_id if connection else None
+    if request.get("connection_id") != connection_id:
+        raise CloneError("connection_mismatch", 403)
+    return {**request, "connection_id": connection_id, "draft": dict(request["draft"])}
+
+
+def _session_result(result: Prediction, grant: int) -> Prediction:
+    # The profile revision can rotate while the same grant remains valid.
+    if result.grant_revision != grant or bool(result.profile_revision) != bool(grant):
+        raise CloneError("response_identity_mismatch", 502)
+    return result
+
+
 class _Options:
     def __init__(self, api_key: str, base_url: str, timeout: float, max_concurrent_requests: int):
         url = urlsplit(base_url)
@@ -232,6 +256,14 @@ class CloneClient(_Options):
             request,
         )
 
+    def predict_for_session(
+        self, user_id: str, connection: Connection | None, request: Mapping[str, Any]
+    ) -> Prediction:
+        """Pass the authenticated user's stored connection or explicit None for product context."""
+        body = _session_request(connection, request)
+        grant = connection.grant_revision if connection else 0
+        return _session_result(self.predict(user_id, body), grant)
+
     def record_event(self, user_id: str, event: Mapping[str, Any]) -> EventResult:
         return self._call("/prediction-events", EventResult, {**event, "user_id": user_id})
 
@@ -332,6 +364,14 @@ class AsyncCloneClient(_Options):
             ),
             request,
         )
+
+    async def predict_for_session(
+        self, user_id: str, connection: Connection | None, request: Mapping[str, Any]
+    ) -> Prediction:
+        """Pass the authenticated user's stored connection or explicit None for product context."""
+        body = _session_request(connection, request)
+        grant = connection.grant_revision if connection else 0
+        return _session_result(await self.predict(user_id, body), grant)
 
     async def record_event(self, user_id: str, event: Mapping[str, Any]) -> EventResult:
         return await self._call("/prediction-events", EventResult, {**event, "user_id": user_id})

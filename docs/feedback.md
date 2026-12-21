@@ -1,8 +1,20 @@
 # Feedback loop
 
-SDK 0.6.2 adds `FeedbackTracker`, bounded event delivery, explicit rejection/evaluation/task outcomes, and clearing. These features require the API feedback deployment. Older clients and their five observation kinds remain supported. Missing or failed delivery is unknown, not negative feedback.
+Use the same authenticated product user for [predictions](https://clone.is/docs/personalization) and [observation events](https://clone.is/docs/api-reference#observation-events). Carry the original `request_id` through each action. Send a new `event_id` per observation and reuse it only when retrying that same observation. Missing delivery leaves the result unknown.
+
+| What happened in your product | What to record |
+| --- | --- |
+| A suggestion appeared | `presented` |
+| The user inserted it with Tab | `accepted` |
+| The user changed the inserted draft | `edited` once, without keystrokes |
+| The suggestion was dismissed | `dismissed`. Keep Escape, blur or expiry separate from explicit rejection. |
+| The user chose Reject or rated the suggestion | `rejected` or `feedback` |
+| Your product accepted a send using that suggestion | `submitted` with its origin. Edited text requires separate opt-in. |
+| The task actually succeeded or failed | `outcome` linked to that submission. Omit unknown results. |
 
 ## Host integration
+
+For synchronous sends, call `submitted(text)` after the host accepts the send, before clearing the draft. For [delayed sends](#delayed-sends), capture the draft with `prepareSubmission(text)` before starting the send.
 
 ```ts
 import { FeedbackTracker, createEventTransport } from '@clone-ai/prompt-prediction';
@@ -27,9 +39,30 @@ function onHostSendSucceeded(text) {
 
 For React, pass both callbacks to `TabCompletionInput` or `useTabCompletion`. For a headless/custom editor, call `feedback.input(nextValue)` immediately after applying an accepted suggestion and after every later value change. Programmatic insertion does not necessarily emit a native DOM `input` event; listening only to DOM typing events is insufficient. Keep the tracker stable between renders and reset it when the identity scope changes.
 
-The authenticated host route calls `clone.recordEvent(session.user.id, body)`; Python uses `client.record_event(session.user.id, body)`. The server supplies the subject, never the browser body. Keep app keys on the server. Installing a package cannot connect your authentication, send or task-result callbacks automatically; wire these once in the host.
+The authenticated host route calls `clone.recordEvent(session.user.id, body)`. Python uses `client.record_event(session.user.id, body)`. The backend supplies the subject, verifies the request belongs to that user and enforces consent for text. Derive task outcomes from the host's actual task state. Keep app keys on the server.
 
 Call `feedback.reset()` on logout/account/thread/connection changes before rebinding context. Old-scope delivery is aborted and local attribution cleared. Undo back to the original draft or clearing removes attribution without calling it quality rejection. Submission and collection must never trigger a send.
+
+### Delayed sends
+
+If the editor can change while a send is pending, call `prepareSubmission` when the user explicitly chooses Send. Confirm only after your existing host send succeeds. In this example `host.send` resolves with an acknowledged task or throws on failure.
+
+```ts
+async function onSend(text: string) {
+  const pending = feedback.prepareSubmission(text);
+  const task = await host.send(text);
+  const origin = pending.confirm();
+  if (origin === null) return; // stale scope or duplicate acknowledgement
+  conversation.append({ role: 'user', content: text, origin });
+  if (origin !== 'human') {
+    task.onResult(result => {
+      if (result === 'succeeded' || result === 'failed') pending.outcome(result);
+    });
+  }
+}
+```
+
+Discard an unconfirmed handle if a send fails. Unknown results require reconciliation by the host. A handle can report one submission and one observed outcome. It keeps the original request identity even when another suggestion is accepted. Calling `reset()` invalidates outstanding handles. Edited text is eligible only when collection is enabled both at preparation and at confirmation.
 
 ## Explicit feedback
 
@@ -62,6 +95,8 @@ client.clear_feedback(authenticated_user_id)  # or await the async client
 ```
 
 Clearing removes evidence and advances a user-scoped fence. Late old-prediction events cannot restore it. Replays and in-flight results that used cleared evidence are rejected. Content-free behavior receipts and billing remain intact; feedback does not generate or reverse a billable prediction.
+
+Pause suggestions as soon as the user confirms clearing. Cancel pending delivery, reset attribution and hide any current candidate. Keep manual sending available while the request is in flight, even if the composer regains focus. After a confirmed clear, advance the context revision before enabling fresh suggestions. Report a failed clear to the user.
 
 ## Delivery and validation
 

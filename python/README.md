@@ -1,35 +1,83 @@
 # Clone Python SDK
 
-Server-side synchronous and asynchronous clients for Clone predictions, usage,
-observation events, cancellation and optional user-approved Clone connections.
-Composer UI stays in the JavaScript SDK. This client never submits a user message.
+Connect a user's Clone account to your product, reuse their approved context for
+predictions and report what they chose to send. Both synchronous and asynchronous
+clients run on your backend. The JavaScript SDK supplies the composer UI and your
+product controls Send.
 
-For selected local artifacts, `image_artifact(path, id="draft", revision="1")` prepares a bounded JPEG/PNG.
-Python SDK 0.3.1 supports original video/audio review with the matching API deployment.
-Install `clone-sdk[media]==0.3.1` from PyPI and call
-`video_artifact(path, id="draft", revision="1")` to prepare the original video/audio and four preview frames, or `audio_artifact(...)` for a selected audio file.
-Pass the returned dictionary as the prediction request's `artifact`.
-Preparation is local; the subsequent explicit prediction uploads selected pixels and original media.
-Both clients reject a media result unless its receipts match the supplied pixels and timestamps.
-This requires matching API deployment and image/audiovisual provider configuration.
-The separate reviewer returns `artifact_review` with findings, time intervals and coverage before prompt prediction. The server uses OpenAI only, with timestamped video frames (up to 48 uniform frames plus detected changes and an end frame), bounded 5fps reinspection, and actual normalized WAV audio (up to 240 seconds per original). Partial extraction cannot produce approval. Actual player playback and every-frame understanding remain separate evidence. Add `artifact["criteria"]` entries with explicit IDs and text; preferences remain optional taste guidance. See [context mappings](../docs/context-mapping.md).
+[Integration guide](https://clone.is/docs) · [Connect a user](https://clone.is/docs/personalization) · [API reference](https://clone.is/docs/api-reference)
 
-Python 3.11+. Install `clone-sdk` from [PyPI](https://pypi.org/project/clone-sdk/);
-import `clone_sdk`.
+## Install
+
+Python 3.11+. Install `clone-sdk` from [PyPI](https://pypi.org/project/clone-sdk/).
 
 ```sh
-python -m pip install clone-sdk==0.3.1
+python -m pip install clone-sdk==0.4.0
 ```
+
+## Connect a signed-in user
+
+Register an exact callback URL. On your backend use a stable subject from
+your authenticated product session. Keep the app key and PKCE verifier on the
+server. Each app needs its own approval for the selected sources.
+
+1. Call `started, flow = client.connect(user_id, redirect_uri)`. Store the
+   short-lived flow in that user's server session. Redirect the browser to
+   `started.authorize_url` so the user can choose what to share.
+2. In the callback, atomically consume the unexpired flow in the same session.
+   Call `saved = client.exchange(flow, callback, user_id)` with the callback
+   query mapping. The state, request ID and authenticated subject must match.
+3. Persist `saved.model_dump()` by app and user. Restore it with
+   `Connection.model_validate(record)`. Return just the current connection ID
+   to the composer. Do not log callback queries or put flows in browser storage.
+
+Pass the authenticated user ID and the connection loaded from that user's server
+session. Include the saved `connection_id` in the composer context. Use `None`
+only for deliberate product-only predictions. If loading the connection fails,
+stop the prediction.
+
+```python
+from clone_sdk import AsyncCloneClient, CloneClient, Connection
+
+
+def predict_for_user(client: CloneClient, user_id: str, saved: Connection | None, body: dict):
+    return client.predict_for_session(user_id, saved, body)
+
+
+async def predict_for_user_async(client: AsyncCloneClient, user_id: str, saved: Connection | None, body: dict):
+    return await client.predict_for_session(user_id, saved, body)
+```
+
+Both clients compare the request's connection ID with the saved connection,
+then verify the response identity and grant. Your backend owns authentication,
+storage and revocation. A connected record must include nonempty `connection_id`
+and `profile_revision` strings and a positive `grant_revision`.
+
+Check that the signed-in user and saved grant are still current before displaying
+a result. Treat `profile_revision` as opaque. A new nonempty value alone does
+not require login. On `409 context_changed_reconnect`, discard the candidate and
+let the user review the changed sources. Never retry a failed connected request
+as a product-only prediction. On disconnect clear pending UI and feedback,
+call `client.revoke(user_id, saved.connection_id)` and remove the stored connection
+after confirmation.
+
+## Product-only example
+
+To try the API with a sandbox app key and no end-user Clone login, run this
+server-side example. A successful prediction uses sandbox allowance.
 
 ```python
 import os
+from uuid import uuid4
+
 from clone_sdk import CloneClient
 
 with CloneClient(os.environ["CLONE_APP_KEY"]) as client:
-    result = client.predict(
+    result = client.predict_for_session(
         "subject-from-your-authenticated-session",
+        None,
         {
-            "request_id": "prediction-001",
+            "request_id": str(uuid4()),
             "session_id": "conversation-001",
             "context_revision": "1",
             "mode": "next_prompt",
@@ -41,8 +89,24 @@ with CloneClient(os.environ["CLONE_APP_KEY"]) as client:
     print(result.status)
 ```
 
+## Media context
+
+For selected local artifacts, `image_artifact(path, id="draft", revision="1")` prepares a bounded JPEG/PNG.
+Python SDK 0.4.0 supports original video/audio review with the matching API deployment.
+Install `clone-sdk[media]==0.4.0` from PyPI and call
+`video_artifact(path, id="draft", revision="1")` to prepare the original video/audio and four preview frames, or `audio_artifact(...)` for a selected audio file.
+Pass the returned dictionary as the prediction request's `artifact`.
+Preparation is local. The subsequent explicit prediction uploads selected pixels and original media.
+Both clients reject a media result unless its receipts match the supplied pixels and timestamps.
+On supported servers, inspect `artifact_review` for findings, time intervals and coverage.
+Do not assume complete playback or review of every frame. Add `artifact["criteria"]`
+entries with explicit IDs and text for requirements. Use preferences for optional
+guidance. See [context mappings](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/docs/context-mapping.md).
+
+## Request handling
+
 For FastAPI or other async servers, use `async with AsyncCloneClient(...)` and
-`await client.predict(...)`. Reuse a client for the application's lifetime and
+`await client.predict_for_session(...)`. Reuse a client for the application's lifetime and
 close it during shutdown. Media predictions automatically use a 180-second budget. For ordinary requests the async client enforces a total 15-second deadline,
 including body reads. The sync client uses 15-second per-I/O timeouts and checks
 the elapsed budget between response chunks. Both bound concurrency to 16 by
@@ -60,32 +124,39 @@ Hide failed predictions and keep your editor and manual send path independent.
 Response identity is checked; the host still owns expiry, rendering, Tab/Undo,
 session changes and successful-send acknowledgments.
 
-Optional personalization uses `started, flow = client.connect(user_id, redirect_uri)`
-to create a PKCE flow (or `started, flow = await client.connect(...)` for async).
-Store the returned flow in a server session, redirect the user to
-`started.authorize_url`, then call `exchange(flow, callback, authenticated_user_id)`.
-State, request and subject must match. The flow contains a secret verifier and
-must not be logged or serialized to browser storage. Basic predictions need no
-Clone end-user account.
+## Return the user's decisions
+
+Use the same signed-in subject and prediction request ID throughout the interaction.
+Pass `presented`, `accepted`, `edited` and `dismissed` from the composer. Reserve
+`rejected` for an explicit choice and `feedback` for a rating or guidance. After
+your host accepts an assisted send, report the origin. Send a separate `outcome`
+only when you observe a downstream task succeed or fail.
 
 ```python
-client.record_event(
-    subject,
-    {
-        "event_id": "event-001",
-        "request_id": "prediction-001",
-        "kind": "presented",
-    },
-)
-usage = client.usage()
-client.cancel(subject, "prediction-001")
+def record_edited_send(client, subject, request_id, event_id):
+    return client.record_event(subject, {
+        "event_id": event_id,
+        "request_id": request_id,
+        "kind": "submitted",
+        "submission_origin": "edited_prediction",
+    })
+
+
+def record_task_result(client, subject, request_id, event_id, result):
+    if result in ("succeeded", "failed"):
+        return client.record_event(subject, {
+            "event_id": event_id,
+            "request_id": request_id,
+            "kind": "outcome",
+            "outcome": result,
+        })
 ```
 
-Only report `submitted` after your host accepts the send. Reuse an event ID on
+Assign each observation its own event ID and preserve it with the same body on
 delivery retries. Behavior receipts and outcomes contain no prompt text and do
 not change billing. Explicit evaluations can supply a reason; guidance and edited
 successful submissions require `content_opt_in=True` before sending text. Feedback
-memory is encrypted, app/user scoped, and expires after 30 days. Call
+memory is encrypted, scoped by app, user and connection grant, and expires after 30 days. Call
 `client.clear_feedback(subject)` to clear it. See
 [feedback](https://clone.is/docs/api-reference#observation-events) for event fields and clearing semantics.
 Read the [public API](https://clone.is/docs/api-reference),

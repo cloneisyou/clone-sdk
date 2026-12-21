@@ -1,13 +1,13 @@
 # Pricing and billing
 
-SDK 0.8.1 supports both sandbox and pay-as-you-go (PAYG) usage, including an optional company spending limit. Install the verified [0.8.1 release](https://github.com/cloneisyou/clone-sdk/releases/tag/v0.8.1). Hosted paid activation is available only when the developer console offers it; installing the SDK never enables payment.
+SDK 0.9.0 supports both sandbox and pay-as-you-go (PAYG) usage, including an optional company spending limit. Install the verified [0.9.0 release](https://github.com/cloneisyou/clone-sdk/releases/tag/v0.9.0). Hosted paid activation is available only when the developer console offers it; installing the SDK never enables payment.
 
-The company operating your product pays for hosted predictions. End users need no Clone account or personal subscription. SDK code is MIT licensed. The public catalog is [API pricing](https://clone.is/api-platform/pricing); availability depends on rollout, and existing individually negotiated contracts remain unchanged.
+The company operating your product pays for hosted predictions. End users need no Clone account or personal subscription. SDK code is MIT licensed. Check the [current API pricing catalog](https://clone.is/api-platform/pricing) before activating paid usage. If your company has negotiated rates, its agreement applies.
 
 | Item | PAYG policy |
 | --- | --- |
 | Sandbox | 1,000 valid suggestions once, shared across the developer account's apps; no card or automatic upgrade |
-| Production API | USD 0.02 per valid suggestion |
+| Production API | USD 0.10 per valid suggestion at the standard rate |
 | Monthly fee / minimum / included allowance | None |
 | Payer | One customer company account; all its enabled apps share a card and monthly invoice |
 | Default spending hard limit | None |
@@ -15,7 +15,7 @@ The company operating your product pays for hosted predictions. End users need n
 | Hard stop | Only if the customer explicitly enables a separate company hard limit |
 | Billing cycle | Actual usage after each UTC calendar month, starting the next first day |
 
-Examples: 0 suggestions cost $0; 1,000 cost $20; 10,000 cost $200. A unit is a valid suggestion generated and settled by the server, whether the user accepts it or not. No suggestion, errors, cancellation before settlement, and identical request replays add no charge. Different requests can incur separate charges. Optional Clone personalization has the same unit price.
+At the standard production rate, 1,000 valid suggestions cost $100 and 10,000 cost $1,000. Zero usage costs $0. A unit is a valid suggestion generated and settled by the server, whether the user accepts it or not. No suggestion, errors, cancellation before settlement, and identical request replays add no charge. Different requests can incur separate charges. Optional Clone personalization has the same unit price.
 
 ## Card registration
 
@@ -44,10 +44,12 @@ Only a verified owner session or manual developer account token can access billi
 | Method | Contract |
 | --- | --- |
 | GET root | App `config_revision`, company `billing_revision`, PAYG state, per-app/company usage, budget/hard limit, card, invoices and grace status |
-| POST `/checkout` | `expected_revision` from the app and `accepted_terms_version: "2026-09-23-payg"`; returns hosted card setup URL |
+| POST `/checkout` | Send the app's `expected_revision` and the `terms_version` the customer reviewed and accepted as `accepted_terms_version`. Returns the hosted card setup URL. |
 | POST `/enable` | Same consent and app revision; enables another app on an active company mandate |
 | POST `/sync` | Refreshes card setup and invoice status |
 | POST `/portal` | Returns hosted company card/invoice portal URL |
 | PATCH `/budget` | Company `expected_revision`, nullable `budget_cents`, nullable `hard_limit_cents`; null removes that setting |
 
-Read state after changes. App and company revisions have different scopes. `409 billing_configuration_changed` or `app_configuration_changed` requires a refresh. `502 billing_processor_unavailable` requires reconciliation before retry. `409 billing_reconciliation_required` requires support, not a new app. Public `GET /v1/developer/pricing` is unauthenticated. `/v1/usage` remains app-specific; PAYG `monthly_cap_cents: null` means no hard limit, `cap_scope: company` identifies a configured limit's scope, and `invoice_cents` is that app's accrued charge, not a separate invoice.
+Read the current price and `terms_version` from the public [pricing endpoint](https://api.clone.is/v1/developer/pricing). If the terms change, ask the customer to review and accept the updated terms before proceeding.
+
+Read state after changes. App and company revisions have different scopes. `409 billing_configuration_changed` or `app_configuration_changed` requires a refresh. `502 billing_processor_unavailable` requires reconciliation before retry. `409 billing_reconciliation_required` requires support. `/v1/usage` remains app-specific. PAYG `monthly_cap_cents: null` means no hard limit, `cap_scope: company` identifies a configured limit's scope, and `invoice_cents` is that app's accrued charge on the shared company invoice.

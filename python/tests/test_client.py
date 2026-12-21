@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from clone_sdk import AsyncCloneClient, CloneClient, CloneError
+from clone_sdk import AsyncCloneClient, CloneClient, CloneError, Connection
 
 KEY = "clnp_fixture"
 REQUEST = {
@@ -210,6 +210,101 @@ def test_pkce_flow_binds_state_subject_and_request_before_exchange():
             with pytest.raises(CloneError, match="invalid_connect_callback"):
                 client.exchange(flow, changed, subject)
         assert len(requests) == 1
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"connection_id": ""}, {"profile_revision": ""}, {"grant_revision": 0}, {"status": "pending"}],
+)
+def test_rejects_incomplete_exchange_before_persistence(changed):
+    def serve(request):
+        if request.url.path.endswith("/exchange"):
+            return httpx.Response(
+                200,
+                json={
+                    "status": "connected",
+                    "connection_id": "grant",
+                    "grant_revision": 1,
+                    "profile_revision": "profile",
+                    **changed,
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "flow",
+                "expires_at": 9999999999,
+                "authorize_url": "https://clone.is/authorize",
+            },
+        )
+
+    with CloneClient(KEY, transport=httpx.MockTransport(serve)) as client:
+        _, flow = client.connect("subject", "https://app.example/callback")
+        callback = {"state": flow.state, "request_id": flow.request_id, "code": "one-time-code"}
+        with pytest.raises(CloneError, match="invalid_response"):
+            client.exchange(flow, callback, "subject")
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_session_predictions_use_server_binding_and_reject_stale_grants(asynchronous):
+    connection = Connection(
+        connection_id="grant-a", grant_revision=2, profile_revision="original", status="connected"
+    )
+    connected = {**REQUEST, "connection_id": connection.connection_id, "user_id": "browser"}
+    requests = []
+    response = prediction(connection_id="grant-a", grant_revision=2, profile_revision="rotated")
+
+    def serve(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json=response)
+
+    cls = AsyncCloneClient if asynchronous else CloneClient
+    client = cls(KEY, transport=httpx.MockTransport(serve))
+
+    async def predict(binding, body):
+        result = client.predict_for_session("owner", binding, body)
+        return await result if asynchronous else result
+
+    try:
+        for binding, body in [
+            (None, connected),
+            (connection, REQUEST),
+            (connection, {**REQUEST, "connection_id": "other"}),
+        ]:
+            with pytest.raises(CloneError, match="connection_mismatch"):
+                await predict(binding, body)
+        for invalid in [{"grant_revision": 0}, {"profile_revision": ""}, {"connection_id": ""}]:
+            with pytest.raises(CloneError, match="invalid_connection"):
+                await predict(connection.model_copy(update=invalid), connected)
+        with pytest.raises(CloneError, match="invalid_request"):
+            await predict(None, {})
+        assert not requests
+        result = await predict(connection, connected)
+        assert result.profile_revision == "rotated"
+        assert requests == [{**connected, "user_id": "owner"}]
+        for changed in [
+            {"grant_revision": 1},
+            {"profile_revision": ""},
+            {"connection_id": None},
+            {"session_id": "other"},
+        ]:
+            original = response
+            response = {**original, **changed}
+            with pytest.raises(CloneError, match="response_identity_mismatch"):
+                await predict(connection, connected)
+            response = original
+        response = prediction()
+        assert (await predict(None, REQUEST)).connection_id is None
+        assert requests[-1]["connection_id"] is None
+        response = prediction(profile_revision="other")
+        with pytest.raises(CloneError, match="response_identity_mismatch"):
+            await predict(None, REQUEST)
+        assert len(requests) == 7
+    finally:
+        if asynchronous:
+            await client.close()
+        else:
+            client.close()
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])

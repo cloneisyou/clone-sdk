@@ -1,45 +1,66 @@
 # Clone SDK
 
-Add next-prompt prediction and Tab completion to your existing composer. Suggestions appear as ghost text. **Tab inserts; your application decides when to send.**
+Add personalized next-prompt suggestions and Tab completion to your existing composer. A user can connect their Clone account once, choose what to share with your app, then see suggestions informed by those choices and the current conversation. **Tab inserts a suggestion. Your app controls Send.**
 
-**SDK 0.8.1:** instant display remains the default. Set `presentation="typewriter"` for a cancellable display animation after the complete JSON response arrives; the API does not stream. These options and Clone mode are absent from the 0.3.1 package. Keep ordinary typing and sending available when predictions are loading, fail, or never return. See the [rendering contract](docs/agent-integration.md#suggestion-rendering-contract) before building a custom editor adapter.
+[Integration guide](https://clone.is/docs) · [Connect a user](https://clone.is/docs/personalization) · [API reference](https://clone.is/docs/api-reference) · [Feedback events](https://clone.is/docs/api-reference#observation-events)
 
-Use your product's conversation, selected artifact and user preferences as context. Your end users do not need a Clone account. Connecting a user's Clone context is optional.
+## Recommended integration
 
-SDK 0.8.1 prepares selected image, original video/audio and audio artifacts locally. An explicit prediction uploads those sources and returns an independent structured review before the suggested prompt. Matching SDK/API builds and provider configuration are required. See [media context and coverage](docs/context-mapping.md).
+1. **Connect the user.** Offer Connect Clone in your app. Start the login flow on your authenticated backend. The user reviews the synced context they want to share, such as preferences or a Goal. Save the exchanged connection for that app and product user.
+2. **Predict in context.** Reuse the saved connection on later requests. Send the current draft, recent conversation and selected artifact through your backend. Verify the connection, thread and revisions before displaying a suggestion. Keep typing, Undo and manual sending available throughout.
+3. **Return the user's decision.** Record acceptance, edits, explicit rejection and dismissal separately. Report a submission only when your app accepts the send. Attach an outcome only when your app observes the task result. Sharing edited text requires separate opt-in.
+4. **Give the user control.** Offer disconnect and clear-feedback actions. Feedback stays scoped to the app, user and connection grant. Connecting another app requires its own approval.
+
+Users can also work with product context alone, including in a card-free sandbox. This path needs no Clone login or callback. [Implement the backend routes](docs/agent-integration.md#server-integration) and [connect the feedback tracker](docs/feedback.md).
+
+## SDK features
+
+SDK 0.9.0 displays a suggestion immediately by default. Set `presentation="typewriter"` for a cancellable display animation after the full JSON response arrives. See the [rendering contract](docs/agent-integration.md#suggestion-rendering-contract) before building a custom editor adapter.
+
+SDK 0.9.0 prepares selected images, videos and audio files locally. An explicit prediction uploads those sources and returns an independent structured review before the suggested prompt. Matching SDK/API builds and provider configuration are required. See [media context and coverage](docs/context-mapping.md).
 
 - **Headless controller** for custom editors.
 - **React hook and textarea**, plus an optional assistant-ui adapter.
-- **Server client** for prediction, usage and optional account connection.
-- **Python server client**, with sync and async interfaces. See [Python installation and usage](https://github.com/cloneisyou/clone-sdk/blob/main/python/README.md).
+- **Server client** for account connection, prediction, feedback, revocation and usage.
+- **Python server client**, with sync and async interfaces. See [Python installation and usage](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/python/README.md).
 - **Optional Clone mode**, explicitly started by the end user, with preview, Stop and bounded automatic sends. See [Clone mode](docs/clone-mode.md).
 - **Direct HTTPS API** for any backend or custom interface. See [API integration](docs/api.md).
 - **MIT licensed SDK.** The hosted prediction API is a separate service that requires a server-side app key. See [service boundaries](docs/data-and-service.md) and [billing](docs/billing.md).
 
 ## Quick start
 
-Open your product repository in your coding agent and paste:
-
-```text
-Read https://clone.is/docs/sdk-quickstart and integrate Clone SDK into this product using the documented npm version and a lockfile. Discover our composer, backend and authentication; reuse existing setup and keep app keys server-side. Wire prediction, acceptance, edits, explicit evaluations and rejection, successful submission and observed task outcomes through the authenticated backend. Preserve typing, IME, Undo and manual sending during delays and outages. Ask only about unresolved product choices; keep personalization, automatic sending, feedback text collection and paid usage opt-in. Verify the actual integration and report installation, feedback delivery, outage results and pending live/customer checks separately.
-```
-
-Your agent will handle setup, integration and verification. Production onboarding includes company account, app registration, pricing and card setup before SDK installation. You personally complete login, billing consent and card entry; no fee is charged at card registration. Choose **Try the free sandbox** for a separate card-free evaluation.
+Complete [production app and card setup](https://clone.is/developer/apps?setup=production) or choose the [free sandbox](https://clone.is/developer/apps?setup=sandbox) for card-free evaluation. Review pricing and authorize paid usage yourself. Card registration carries no fee. Save the one-time app key in your backend secret store before leaving the console.
 
 <details>
-<summary>Manual setup</summary>
+<summary>Integrate with a coding agent</summary>
 
-First complete [production app and card setup](https://clone.is/developer/apps?setup=production), or explicitly choose the [free sandbox](https://clone.is/developer/apps?setup=sandbox). Save the one-time app key on your backend before leaving the console. Then install the package below.
+Open your product repository and give your coding agent this prompt.
+
+```text
+Read https://clone.is/docs and integrate Clone SDK into this product using the documented package versions and a lockfile. Use our existing composer, backend and authentication. Keep the app key server-side. Offer Connect Clone with user consent, bind the connection to the signed-in product user and support disconnect and clearing feedback. Keep product-only predictions available. Record acceptance, dismissal, edits, explicit evaluation or rejection, successful submission and observed task outcomes. Keep text collection, automatic sending and paid usage opt-in. Preserve typing, IME, Undo and manual sending during outages. Verify the integration and report live checks separately from fixtures.
+```
+
+</details>
+
+### Install the SDK
 
 Node **22.13+**, ESM. React integrations support **18 and 19**. The headless controller and server client do not require React.
 
-Install the public npm package. Existing integrations can keep their pinned version while validating an upgrade:
+```sh
+npm install --save-exact @clone-ai/prompt-prediction@0.9.0
+```
+
+For a [Python backend](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/python/README.md), install the server client with Python 3.11 or later.
 
 ```sh
-npm install --save-exact @clone-ai/prompt-prediction@0.8.1
+python -m pip install clone-sdk==0.4.0
 ```
 
 Use your project's package manager and commit its lockfile. Verified [GitHub release archives](docs/releases.md#download-and-install) remain available. Hosted API access requires a separate app key.
+
+### Connect your composer
+
+Read the current user's connection from your backend. While it is loading, keep the editor usable and disable predictions. Return `null` for a user working with product context alone.
 
 ```tsx
 'use client';
@@ -49,19 +70,30 @@ import { TabCompletionInput } from '@clone-ai/prompt-prediction/react';
 
 const transport = createPredictionTransport('/api/clone/predict');
 
-export function Composer({ threadId, contextRevision }: {
+type ComposerProps = {
+  productUserId: string;
   threadId: string;
   contextRevision: string;
-}) {
+  connectionId: string | null | undefined; // undefined while checking the session
+};
+
+export function Composer(props: ComposerProps) {
+  const scope = JSON.stringify([props.productUserId, props.threadId]);
+  return <Draft key={scope} {...props} />;
+}
+
+function Draft({ threadId, contextRevision, connectionId }: ComposerProps) {
   const [value, setValue] = useState('');
 
   return (
     <TabCompletionInput
       aria-label="Instruction"
       value={value}
+      enabled={connectionId !== undefined}
       onValueChange={setValue}
       transport={transport}
       context={{
+        connection_id: connectionId ?? null,
         session_id: threadId,
         context_revision: contextRevision,
         language: 'auto',
@@ -72,23 +104,25 @@ export function Composer({ threadId, contextRevision }: {
 }
 ```
 
-Implement `/api/clone/predict` in your authenticated backend using `CloneClient` from `@clone-ai/prompt-prediction/server`. Derive the user ID from the server session. Keep the app key on the server, never in browser code or `VITE_*` / `NEXT_PUBLIC_*` variables. Pass your real conversation and advance `context_revision` when it changes.
+The key scopes the local draft to a product user and thread, including when two people use product context alone. If the host persists drafts, restore only the matching user's draft for that thread. The backend always derives the subject from its authenticated session.
+
+Use [`clone.predictForSession`](docs/agent-integration.md#verify-the-session-on-every-prediction) on the server to check the request against the saved connection and verify the response identity and grant. Keep the app key on the server, never in browser code or `VITE_*` / `NEXT_PUBLIC_*` variables. Pass your real conversation and advance `context_revision` when it changes. Wire the [feedback callbacks](docs/feedback.md) to your editor and existing send action.
 
 For complete setup and verification, follow the [integration guide](docs/start.md).
-
-</details>
 
 ## Try the demo
 
 ```sh
-git clone https://github.com/cloneisyou/clone-sdk.git
+git clone --branch v0.9.0 --depth 1 https://github.com/cloneisyou/clone-sdk.git
 cd clone-sdk
 corepack enable
 pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [localhost:4317](http://127.0.0.1:4317). Type, accept with Tab, then send explicitly. Add `?assistant=1` to try assistant-ui. The default demo uses synthetic suggestions and sends nothing to Clone.
+Open [localhost:4317](http://127.0.0.1:4317). Type, accept with Tab, edit, then send explicitly. Open **Feedback loop** to simulate a task result and inspect **Observation delivery**. Add `?assistant=1` to try assistant-ui. The default demo uses synthetic suggestions and sends nothing to Clone.
+
+The demo checks the saved connection with `predictForSession`. It uses [`FeedbackTracker.prepareSubmission`](docs/feedback.md#delayed-sends) to keep send confirmations and observed outcomes tied to the original suggestion. For a Python backend, use [`predict_for_session`](https://github.com/cloneisyou/clone-sdk/blob/v0.9.0/python/README.md) with either client.
 
 For a connected proxy, outage testing and private measurements, follow [pilot validation](docs/pilot-validation.md). Synthetic checks, real model calls and customer acceptance are separate evidence.
 
@@ -120,7 +154,7 @@ See [Contributing](CONTRIBUTING.md) for the repository layout and validation com
 
 ## Feedback loop
 
-SDK 0.8.1 can return explicit rejection, evaluations, edited successful submissions and host-observed outcomes to the API. Wire the packaged tracker to your host send and authenticated proxy. Text collection is off by default. See [feedback integration](docs/feedback.md) for scoped memory, delivery, expiry and clearing. These features require the API feedback deployment; event collection alone is not model learning.
+SDK 0.9.0 can return explicit rejection, evaluations, edited successful submissions and host-observed outcomes to the API. Wire the packaged tracker to your host send and authenticated proxy. Text collection is off by default. See [feedback integration](docs/feedback.md) for scoped memory, delivery, expiry and clearing. These features require the API feedback deployment; event collection alone is not model learning.
 
 ## About Clone
 
