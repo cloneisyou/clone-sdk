@@ -2,7 +2,9 @@
 
 Use Node 22.13+ and pnpm 11.19.0. Run `pnpm install --frozen-lockfile` from this repository. The default demo and all CI tests use synthetic data and need no API credentials.
 
-Before proposing a change, run:
+Run `pnpm lint` with Python 3 and Node before committing. Keep handwritten source free of comments and docstrings, including examples and tests. Put API contracts in the relevant guide, and capture behavior in tests. The generated OpenAPI types are checked by regeneration.
+
+Run the full checks before proposing a change.
 
 ```sh
 pnpm generate:types

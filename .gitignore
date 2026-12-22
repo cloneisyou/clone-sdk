@@ -11,7 +11,6 @@ release-manifest.json
 !.env.example
 .DS_Store
 
-# Local audit and agent output must never enter the public repository.
 .gstack/
 output/
 coverage/

@@ -115,7 +115,6 @@ jobs:
           export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/anonymous-user.npmrc"
           export NPM_CONFIG_GLOBALCONFIG="$RUNNER_TEMP/anonymous-global.npmrc"
           touch "$NPM_CONFIG_USERCONFIG" "$NPM_CONFIG_GLOBALCONFIG"
-          # npm may accept publication before registry processing completes.
           for attempt in {1..20}; do
             if npm view "$package_spec" version --prefer-online > "$RUNNER_TEMP/npm-version.txt"; then
               [[ "$(cat "$RUNNER_TEMP/npm-version.txt")" == "$version" ]] && break
@@ -127,8 +126,6 @@ jobs:
           npm install --prefix "$consumer" --ignore-scripts --prefer-online "$package_spec"
           cd "$consumer"
           node --input-type=module -e 'await import("@clone-ai/prompt-prediction"); await import("@clone-ai/prompt-prediction/server")'
-          # Registry metadata can become visible before its attestation endpoint.
-          # Wait only for E404; an invalid or missing signature still fails closed.
           for signature_attempt in {1..20}; do
             if npm audit signatures --json > "$RUNNER_TEMP/npm-signatures.json"; then
               cat "$RUNNER_TEMP/npm-signatures.json"
@@ -174,7 +171,6 @@ jobs:
         run: |
           set -euo pipefail
           version=$(python -c 'from pathlib import Path; print(next(Path("dist").glob("*.whl")).name.split("-")[1])')
-          # Do not rerun a successful upload when the public index is catching up.
           for pypi_attempt in {1..20}; do
             if python - "$version" <<'PYCODE'
           import hashlib, json, sys, urllib.error, urllib.request

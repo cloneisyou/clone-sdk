@@ -2,7 +2,6 @@ import type { CompletionRequest, PredictionOutput, PredictionTransport } from '.
 import { withDeadline } from './deadline.js';
 
 export interface CloneModeInput {
-  /** Bind to the authenticated host user and thread. Never reuse across users. */
   scopeId: string;
   context: Omit<CompletionRequest, 'draft' | 'mode' | 'request_id'>;
   draft: string;
@@ -21,13 +20,11 @@ export interface CloneModeState {
 }
 export interface CloneModeOptions {
   transport: PredictionTransport;
-  /** Return true only after the host accepted the send. Unknown outcomes must not be retried. */
   onSubmit: (text: string, metadata: { requestId: string; origin: 'agent'; signal: AbortSignal }) => Promise<boolean>;
   reviewMs?: number;
   requestTimeoutMs?: number;
 }
 
-/** Explicit, bounded delegation. Normal Tab completion never starts this controller. */
 export class CloneModeController {
   private input: CloneModeInput | null = null;
   private disposed = false;
@@ -57,7 +54,6 @@ export class CloneModeController {
   }
   update(input: CloneModeInput) {
     if (this.disposed) return;
-    // Detach from host objects that may be mutated while a request is in flight.
     const next = structuredClone(input);
     const active = !['off', 'stopped'].includes(this.state.status);
     const contextChanged = this.input && JSON.stringify(this.input.context) !== JSON.stringify(next.context);
@@ -67,7 +63,6 @@ export class CloneModeController {
     else if (!this.eligible()) this.stop(next.draft || next.composing ? 'user_input' : 'unavailable');
     else if (['predicting', 'reviewing'].includes(this.state.status) && (contextChanged || next.busy)) this.stop('context_changed');
   }
-  /** Call only from the end user's explicit Start action, never on mount or restore. */
   start({ maxTurns = 3, maxDurationMs = 300_000 }: { maxTurns?: number; maxDurationMs?: number } = {}) {
     if (this.disposed || !this.input || !this.eligible() || this.input.busy || this.pendingSubmission
       || !['off', 'stopped'].includes(this.state.status)) return false;
@@ -90,7 +85,6 @@ export class CloneModeController {
     clearTimeout(this.timer); clearTimeout(this.sessionTimer);
     this.emit({ status: 'stopped', candidate: null, sendAt: null, reason });
   }
-  /** Call after a real host turn finishes and its new context has been supplied via update(). */
   turnCompleted() {
     if (this.state.status !== 'waiting' || !this.input || this.input.busy || !this.eligible()
       || this.input.context.context_revision === this.submittedRevision) return false;

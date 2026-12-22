@@ -1,6 +1,5 @@
 import { ClonePredictionError } from './http.js';
 
-/** Includes response-body reads and resolves even if a custom transport ignores abort. */
 export async function withDeadline<T>(run: (signal: AbortSignal) => Promise<T>, timeoutMs: number, parent?: AbortSignal): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;

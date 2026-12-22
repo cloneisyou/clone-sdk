@@ -26,8 +26,6 @@ export function summarize(records) {
     for (const row of rows) {
       if (['accepted', 'submitted'].includes(row.kind) && row.delivery === 'recorded' && row.request_id) {
         const request = events.get(row.request_id) ?? {};
-        // Exact ordered funnel uses client occurrence time. Missing timestamps
-        // and failed deliveries stay outside the measured denominator.
         if (Number.isFinite(row.observed_at)) request[row.kind] = Math.min(request[row.kind] ?? Infinity, row.observed_at);
         events.set(row.request_id, request);
       }

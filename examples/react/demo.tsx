@@ -114,7 +114,6 @@ function Demo() {
   };
   function submitted(text: string) {
     const submission = telemetry.prepareSubmission(text);
-    // The local receipt is the demo host's acknowledgement. Await your real send before confirming.
     setReceipts(items => [...items, text]);
     const origin = submission.confirm() ?? 'human';
     if (fixture) setTask(origin === 'human' ? null : submission);

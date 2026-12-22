@@ -1,4 +1,3 @@
-/** A changed source or invalid grant needs user review before more personal predictions. */
 export function requiresReview(code: string) {
   return ['context_changed_reconnect', 'connection_revoked', 'connection_not_found',
     'invalid_connection', 'response_identity_mismatch'].includes(code);

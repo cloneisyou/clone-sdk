@@ -3,7 +3,6 @@ import { TabCompletionInput, useCloneMode } from '../../src/react.js';
 import { ComposerEvents } from './composer-events.js';
 import type { CompletionRequest, PredictionTransport } from '../../src/types.js';
 
-/** Local fixture only: no network, customer data, payment, or real agent execution. */
 export function CloneModeDemo() {
   const [draft, setDraft] = useState('');
   const attribution = useMemo(() => new ComposerEvents(() => {}), []);
@@ -47,7 +46,6 @@ export function CloneModeDemo() {
   });
   const active = !['off', 'stopped'].includes(mode.state.status);
   useEffect(() => {
-    // A real host calls this from its completed-turn event with refreshed context.
     if (finished > 0 && !busy && mode.state.status === 'waiting') mode.turnCompleted();
   }, [finished, busy, mode.state.status, mode.turnCompleted]);
   return <main style={{ maxWidth: 780, margin: '40px auto', padding: 24, font: '16px/1.6 system-ui' }}>

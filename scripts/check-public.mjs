@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import { readFile, lstat } from 'node:fs/promises';
 import { disclosureIssues } from './lib/public-boundary.mjs';
 
-// Supplements, but does not replace, a secret scanner and human disclosure review.
 const paths = [...new Set(execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
   { encoding: 'utf8' }).split('\0').filter(Boolean))];
 const deleted = new Set(execFileSync('git', ['ls-files', '-z', '--deleted'],

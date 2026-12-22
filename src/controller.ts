@@ -15,7 +15,6 @@ export interface CompletionState {
   status: 'idle' | 'loading' | 'suggested' | 'unavailable';
   candidate: PredictionOutput | null;
   error: string | null;
-  /** Full in instant mode; a grapheme-safe prefix during optional animation. */
   visibleCompletion: string;
 }
 
@@ -30,7 +29,6 @@ export interface CompletionOptions {
   onEvent?: (event: { request_id: string; kind: 'presented' | 'accepted' | 'dismissed' }) => void;
 }
 
-/** Prediction lifecycle only. It has no submit, agent, or execution API. */
 export class CompletionController {
   private input: CompletionInput | null = null;
   private key = '';
@@ -59,7 +57,7 @@ export class CompletionController {
 
   private event(request_id: string, kind: 'presented' | 'accepted' | 'dismissed') {
     try { void Promise.resolve(this.options.onEvent?.({ request_id, kind })).catch(() => {}); }
-    catch { /* telemetry never controls typing */ }
+    catch {}
   }
 
   private invalidate(reason?: unknown) {

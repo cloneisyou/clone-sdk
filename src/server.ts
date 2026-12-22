@@ -57,13 +57,11 @@ export class CloneClient {
   }
 
   async predict(userId: string, request: CompletionRequest, options: { signal?: AbortSignal } = {}): Promise<PredictionOutput> {
-    // The authenticated server identity always overwrites any untrusted body user_id.
     const output = await this.call<PredictionOutput>('/predictions', { ...request, user_id: userId }, options.signal,
       (request.artifact?.media?.length || request.artifact?.images?.length) ? 180_000 : this.#timeout);
     await verifyMediaReview(request, output);
     return output;
   }
-  /** Use the current authenticated user's stored exchange result, or explicit null for product context. */
   async predictForSession(userId: string, connection: CloneConnection | null, request: CompletionRequest,
     options: { signal?: AbortSignal } = {}): Promise<PredictionOutput> {
     if (connection !== null && !validConnection(connection)) {
@@ -75,7 +73,6 @@ export class CloneClient {
     const { request_id, session_id, context_revision, draft: { revision } } = request;
     const grant = connection?.grant_revision ?? 0;
     const result = await this.predict(userId, { ...request, connection_id: connectionId }, options);
-    // The profile revision is opaque and may rotate while the same grant remains valid.
     if (result.request_id !== request_id || result.session_id !== session_id
       || result.context_revision !== context_revision || result.draft_revision !== revision
       || result.connection_id !== connectionId || result.grant_revision !== grant
