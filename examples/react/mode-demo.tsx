@@ -51,7 +51,7 @@ export function CloneModeDemo() {
     if (finished > 0 && !busy && mode.state.status === 'waiting') mode.turnCompleted();
   }, [finished, busy, mode.state.status, mode.turnCompleted]);
   return <main style={{ maxWidth: 780, margin: '40px auto', padding: 24, font: '16px/1.6 system-ui' }}>
-    <p>Clone SDK 0.4.0 candidate · local interaction fixture</p>
+    <p>Clone mode · Local demo</p>
     <h1>Your composer stays in control</h1>
     <p>These are deterministic suggestions. No external agent or billable API is called.</p>
     <label>Suggestion display <select aria-label="Suggestion display" value={presentation}
