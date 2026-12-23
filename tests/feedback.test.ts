@@ -78,7 +78,7 @@ describe('feedback attribution and collection', () => {
     tracker.input('one');
     expect(manual.confirm()).toBe('human');
     expect(manual.outcome('succeeded')).toBeUndefined();
-    tracker.prepareSubmission('one'); // no host acknowledgement
+    tracker.prepareSubmission('one');
     expect(events.map(event => event.kind)).toEqual(['accepted']);
     expect(tracker.prepareSubmission('one').confirm()).toBe('accepted_prediction');
     expect(events.map(event => event.kind)).toEqual(['accepted', 'submitted']);

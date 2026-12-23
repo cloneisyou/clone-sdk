@@ -17,7 +17,6 @@ function base64(bytes: Uint8Array): string {
   return btoa(text);
 }
 
-/** Server/browser helper for already bounded JPEG or PNG pixels. */
 export function artifactImage(bytes: Uint8Array, mimeType: ArtifactImage['mime_type'], ref: string,
   timestampSeconds?: number): ArtifactImage {
   const signature = mimeType === 'image/jpeg' ? [255, 216, 255] : [137, 80, 78, 71, 13, 10, 26, 10];
@@ -28,7 +27,6 @@ export function artifactImage(bytes: Uint8Array, mimeType: ArtifactImage['mime_t
     ...(timestampSeconds === undefined ? {} : { timestamp_seconds: timestampSeconds }) };
 }
 
-/** Refuse a candidate from a server that did not inspect these exact pixels. */
 export async function verifyMediaReview(request: CompletionRequest, output: PredictionOutput): Promise<void> {
   const images = request.artifact?.images ?? [];
   const media = request.artifact?.media ?? [];
@@ -68,7 +66,6 @@ function canvas(width: number, height: number): HTMLCanvasElement {
   return result;
 }
 
-/** Decode a local image Blob and prepare actual pixels for artifact review. */
 export async function prepareImageArtifact(file: Blob, identity: ArtifactIdentity): Promise<ArtifactContext> {
   if (file.size > 12 * 1024 * 1024) throw new ClonePredictionError('artifact_source_too_large', 413);
   const bitmap = await createImageBitmap(file);
@@ -98,7 +95,6 @@ function mediaEvent(video: HTMLVideoElement, event: string, signal?: AbortSignal
   });
 }
 
-/** Prepare the original video/audio plus preview frames. A later predict call uploads the whole source. */
 export async function prepareVideoArtifact(file: Blob, identity: ArtifactIdentity,
   options: { signal?: AbortSignal } = {}): Promise<ArtifactContext> {
   if (file.size > 100 * 1024 * 1024) throw new ClonePredictionError('artifact_source_too_large', 413);
@@ -143,7 +139,6 @@ export async function prepareVideoArtifact(file: Blob, identity: ArtifactIdentit
   }
 }
 
-/** Prepare an original audio source and decoded duration. Preparation itself sends nothing. */
 export async function prepareAudioArtifact(file: Blob, identity: ArtifactIdentity,
   options: { signal?: AbortSignal } = {}): Promise<ArtifactContext> {
   if (!file.size || file.size > 100 * 1024 * 1024) throw new ClonePredictionError('artifact_source_too_large', 413);

@@ -4,7 +4,6 @@ import { ClonePredictionError } from './http.js';
 import { verifyMediaReview } from './media.js';
 export { ClonePredictionError } from './http.js';
 
-/** Host-owned diagnostics. Contains no text, user identifiers or credentials. */
 export interface PredictionMetric {
   durationMs: number;
   status: number;
@@ -12,7 +11,6 @@ export interface PredictionMetric {
   code?: string;
 }
 
-/** Call your own authenticated backend. Never put a Clone app key in a browser. */
 export function createPredictionTransport(endpoint: string, options: {
   fetch?: typeof fetch;
   headers?: () => Record<string, string>;
@@ -48,7 +46,7 @@ export function createPredictionTransport(endpoint: string, options: {
         void Promise.resolve(options.onMetric?.({ durationMs: Math.max(0, performance.now() - started),
           status, outcome, ...(code ? { code } : {}) })).catch(() => {});
       }
-      catch { /* Diagnostics never interfere with prediction, input or send. */ }
+      catch {}
     }
   };
 }

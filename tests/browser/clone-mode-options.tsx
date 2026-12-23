@@ -2,7 +2,6 @@ import { StrictMode, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { useCloneMode } from '../../src/react.js';
 
-/** Isolated browser regression fixture; host receipts deliberately ignore abort. */
 function OptionsFixture() {
   const [reviewMs, setReviewMs] = useState(1000);
   const [requestTimeoutMs, setRequestTimeoutMs] = useState(5000);

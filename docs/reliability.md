@@ -10,6 +10,15 @@ In JavaScript, `CompletionController` and the server `CloneClient` default to 15
 
 The server deadline includes reading the response body. The reusable server client limits concurrent requests to 16 by default and fails fast on saturation. The controller drops expired, canceled and identity-mismatched results. Recovery does not send anything automatically. A request whose outcome is unknown must retain its ID and body for reconciliation.
 
+## Host responsibilities
+
+- Derive the user from your authenticated session on the server. Pass that user's stored connection or an explicit `null` for product-only context. Keep app keys on the server. A changed profile revision alone does not invalidate a grant.
+- Mount `CloneComposerInput` inside your existing assistant-ui composer. Use `onValueChange` for applied edits even if the browser emits no native input event. The host form owns submission. During animation, the visible prefix can be shorter than the full completion.
+- For a synchronous send, record submission after success and before the draft changes. For an asynchronous send, call `prepareSubmission` before dispatch and confirm only after the host accepts it. Report an outcome only after observing it. Reset tracking on user, thread or connection changes. [Feedback delivery](feedback.md) covers consent and retries.
+- Bind [Clone mode](clone-mode.md) to one user and thread. Show the candidate and Stop control. Call `start` only on an explicit action. Return success only for a confirmed send. Never retry a send whose outcome is unknown. After a host turn finishes, call `update` with fresh context before `turnCompleted`.
+- Limit diagnostics and error reporting to safe codes, status and timing. Keep drafts, identifiers, credentials and raw response bodies out of logs.
+- Preparing media is local. A prediction can upload the original audio or video as well as previews. Obtain consent for the selected sources and check [review coverage](context-mapping.md) before showing a candidate.
+
 ## Configured limits are not measured capacity
 
 The developer console reports your app's current requests-per-minute limit and prediction time limit. These are configured limits, not a guarantee of sustained throughput, active users or an SLA.

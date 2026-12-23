@@ -10,8 +10,6 @@ const port = Number(process.env.CLONE_SDK_DEMO_PORT || 4317);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid CLONE_SDK_DEMO_PORT');
 const origin = `http://127.0.0.1:${port}`;
 
-// Loopback-only integration example. Replace this explicit fixture identity and
-// in-memory session with your application's authenticated session in production.
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   server: { host: '127.0.0.1', port, strictPort: true },
@@ -49,7 +47,6 @@ export default defineConfig({
         }
         if (url.pathname === '/callback' && req.method === 'GET') {
           if (!flow) return json(400, { detail: { code: 'missing_connect_session' } });
-          // Only a callback matching this flow may consume it. A stale tab can arrive after a new start.
           if (url.searchParams.get('state') !== flow.state || url.searchParams.get('request_id') !== flow.requestId) {
             return json(400, { detail: { code: 'invalid_connect_callback' } });
           }
@@ -86,7 +83,6 @@ export default defineConfig({
             const result = await client.revoke(user, connection.connection_id);
             connection = null; review = false; return json(200, { status: result.status });
           } catch (error) {
-            // No grant for this app and subject. Forget the unusable link without claiming revocation.
             if (!(error instanceof ClonePredictionError && error.status === 404 && error.code === 'connection_not_found')) {
               throw error;
             }
@@ -100,13 +96,10 @@ export default defineConfig({
         }
         if (url.pathname === '/api/clone/metrics') {
           const source = body.kind === 'session' ? providerSource : predictionSources.get(body.request_id);
-          // Unattributed observations cannot be counted as live usage. Source
-          // comes from server-owned prediction admission, never a browser label.
           if (source) record({ ...body, source });
           return json(200, { status: 'recorded' });
         }
         if (url.pathname === '/api/clone/events') {
-          // Preserve the client event ID so a retry cannot create a second observation.
           const { observed_at, session_id, ...event } = body;
           try {
             const result = await client.recordEvent(user, event);

@@ -5,7 +5,6 @@ const kinds = new Set(['session', 'prediction', 'presented', 'accepted', 'edited
   'rejected', 'feedback', 'outcome']);
 const sources = new Set(['fixture', 'live', 'fault']);
 
-/** Preserve the source of each prediction across late events and fault changes. */
 export function createPredictionSources(source: 'fixture' | 'live') {
   const requests = new Map<string, 'fixture' | 'live' | 'fault'>();
   return {
@@ -20,7 +19,6 @@ export function createPredictionSources(source: 'fixture' | 'live') {
   };
 }
 
-/** Opt-in, local-only pilot measurements. Never store prompts, keys or user IDs. */
 export function createPilotRecorder(file?: string, source = 'fixture', pilot?: string) {
   if (pilot && !/^[a-zA-Z0-9_-]{1,64}$/.test(pilot)) throw new Error('Use a non-personal pilot label');
   const salt = randomBytes(32);
@@ -50,7 +48,6 @@ export function createPilotRecorder(file?: string, source = 'fixture', pilot?: s
     if (typeof input.code === 'string' && /^[a-z][a-z0-9_]{0,127}$/.test(input.code)) record.code = input.code;
     if (['recorded', 'failed', 'cancelled'].includes(String(input.delivery))) record.delivery = input.delivery;
     if (input.kind === 'outcome' && ['succeeded', 'failed'].includes(String(input.outcome))) record.task_outcome = input.outcome;
-    // Serialize append order; a recording failure is isolated from the composer.
     pending = pending.then(() => appendFile(file, JSON.stringify(record) + '\n', { mode: 0o600 }))
       .catch(() => { console.warn('Pilot observation could not be written'); });
   };

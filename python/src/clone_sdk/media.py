@@ -1,5 +1,3 @@
-"""Local artifact preparation. A later explicit prediction uploads selected pixels and original media."""
-
 import base64
 import hashlib
 import io
@@ -26,7 +24,6 @@ def image_artifact(path: str | Path, *, id: str, revision: str, summary: str = "
 
 
 def video_artifact(path: str | Path, *, id: str, revision: str, summary: str = "") -> dict:
-    """Prepare the original video/audio and preview frames; a later predict uploads the whole source."""
     try:
         import av
     except ImportError:
@@ -160,7 +157,6 @@ def _scan_source(raw: bytes) -> dict:
 
 
 def audio_artifact(path: str | Path, *, id: str, revision: str, summary: str = "") -> dict:
-    """Prepare a hash-bound original audio source without sending it."""
     try:
         import av
     except ImportError:

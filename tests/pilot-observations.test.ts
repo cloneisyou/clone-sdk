@@ -26,7 +26,6 @@ it('keeps delayed fault observations out of live metrics and bounds attribution 
   source.register('new-live', false);
   expect(source.get('slow-fault')).toBe('fault');
   expect(source.get('new-live')).toBe('live');
-  // Retrying the same request after fault recovery cannot relabel its origin.
   expect(source.register('slow-fault', false)).toBe('fault');
   expect(source.get('unknown-browser-request')).toBeUndefined();
   for (let index = 0; index < 1000; index++) source.register(String(index), false);

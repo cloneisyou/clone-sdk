@@ -23,7 +23,6 @@ export interface TabCompletionOptions {
   onEvent?: CompletionOptions['onEvent'];
 }
 
-/** Opt-in only. Render the returned candidate and a visible Stop action before starting. */
 export function useCloneMode(options: CloneModeOptions & { input: CloneModeInput }) {
   const current = useRef(options);
   current.current = options;
@@ -40,7 +39,6 @@ export function useCloneMode(options: CloneModeOptions & { input: CloneModeInput
     const changed = !Object.is(settings.current.reviewMs, options.reviewMs)
       || !Object.is(settings.current.requestTimeoutMs, options.requestTimeoutMs);
     settings.current = { reviewMs: options.reviewMs, requestTimeoutMs: options.requestTimeoutMs };
-    // Keep the controller's pending-send guard until the host receipt settles.
     if (changed && !['off', 'stopped'].includes(controller.getSnapshot().status)) controller.stop('settings_changed');
     controller.update(current.current.input);
   }, [controller, key, options.reviewMs, options.requestTimeoutMs]);
@@ -89,7 +87,6 @@ export function useTabCompletion(options: TabCompletionOptions) {
   }, []);
   const key = JSON.stringify({ value: options.value, context: options.context, enabled: options.enabled, interaction });
   useLayoutEffect(() => { controller.update(snapshot()); }, [controller, snapshot, key]);
-  // dismiss cancels all work without poisoning React StrictMode's effect replay.
   useEffect(() => () => controller.dismiss(false), [controller]);
 
   const accept = useCallback(() => {
@@ -97,11 +94,9 @@ export function useTabCompletion(options: TabCompletionOptions) {
     const accepted = controller.accept();
     const node = inputRef.current;
     if (!accepted || !node) return false;
-    // Native insertion preserves Chromium's Undo stack. React state assignment
-    // alone is insufficient. Other hosts can use the controller's accepted value.
     const document = node.ownerDocument;
     let inserted = false;
-    try { inserted = document.execCommand('insertText', false, accepted.suffix); } catch { /* fallback below */ }
+    try { inserted = document.execCommand('insertText', false, accepted.suffix); } catch {}
     if (!inserted && node.value !== accepted.value) {
       node.setRangeText(accepted.suffix, node.selectionStart, node.selectionEnd, 'end');
     }
@@ -141,7 +136,6 @@ export type TabCompletionInputProps = TabCompletionOptions & Omit<
   TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'defaultValue' | 'onChange'
 >;
 
-/** Drop-in textarea; the parent owns form submission and every explicit send. */
 export function TabCompletionInput(props: TabCompletionInputProps) {
   const { value, onValueChange, context, transport, enabled, debounceMs, maxRequestsPerMinute, requestTimeoutMs, presentation,
     onEvent, style, onKeyDown, onFocus, onBlur, onSelect, onCompositionStart, onCompositionEnd, onScroll,

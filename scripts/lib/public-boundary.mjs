@@ -1,7 +1,7 @@
 const rootFiles = new Set([
   '.gitignore', '.gitleaks.toml', '.npmrc', 'package.json', 'pnpm-lock.yaml',
   'README.md', 'LICENSE', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md',
-  'openapi.json', 'tsconfig.json', 'tsconfig.test.json', 'vitest.config.ts', 'playwright.config.ts',
+  'scripts/check-comments.py', 'openapi.json', 'tsconfig.json', 'tsconfig.test.json', 'vitest.config.ts', 'playwright.config.ts',
 ]);
 
 const contentPatterns = [
@@ -13,7 +13,6 @@ const contentPatterns = [
   /https?:\/\/[^\s/]+\.(?:internal|local)(?:\/|\b)/,
 ];
 
-/** Return locations only: never print potentially sensitive matching content. */
 export function disclosureIssues(path, bytes, { distribution = false } = {}) {
   const sourcePath = rootFiles.has(path)
     || /^\.github\/(?:workflows\/[^/]+\.ya?ml|CODEOWNERS|dependabot\.yml)$/.test(path)

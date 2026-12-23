@@ -4,8 +4,6 @@ import { resolve, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-// Rebuilt archives have a different generatedAt. Compare and verify all
-// installed bytes plus package metadata, excluding only that timestamp.
 export async function verifyRelease(tested, released) {
   async function inventory(root) {
     const manifest = JSON.parse(await readFile(resolve(root, 'release-manifest.json'), 'utf8'));

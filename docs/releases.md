@@ -88,6 +88,8 @@ The published Python distribution is [`clone-sdk`](https://pypi.org/project/clon
 
 Account creation, email verification, 2FA and publisher authority must be complete before dispatch. Do not put passwords, OTPs or registry tokens in source files or chat. Registry install commands are available only after the exact version is published and independently installed.
 
+After a successful upload, wait for the exact version to appear in the registry before retrying verification. Never repeat an upload to work around a stale index. The npm attestation can appear after the package metadata. The workflow retries a missing endpoint (`E404`) and fails on an invalid signature.
+
 ## Build this checkout
 
 For an unreleased checkout or local co-development, install dependencies with `pnpm install --frozen-lockfile` and pack the current source:

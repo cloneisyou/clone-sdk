@@ -1,5 +1,3 @@
-"""Bounded clients. No automatic retries of potentially billable requests."""
-
 import asyncio
 import base64
 import hashlib
@@ -33,8 +31,6 @@ MAX_RESPONSE_BYTES = 1_048_576
 
 
 class CloneError(Exception):
-    """Safe code and status only. Never contains response text, prompts or credentials."""
-
     def __init__(self, code: str, status: int = 0, retry_after: float | None = None):
         self.code, self.status, self.retry_after = code, status, retry_after
         super().__init__(code)
@@ -139,7 +135,6 @@ def _session_request(connection: Connection | None, request: Mapping[str, Any]) 
 
 
 def _session_result(result: Prediction, grant: int) -> Prediction:
-    # The profile revision can rotate while the same grant remains valid.
     if result.grant_revision != grant or bool(result.profile_revision) != bool(grant):
         raise CloneError("response_identity_mismatch", 502)
     return result
@@ -192,8 +187,6 @@ class _Options:
 
 
 class CloneClient(_Options):
-    """Synchronous client with connection reuse, per-I/O timeouts and fail-fast concurrency."""
-
     def __init__(
         self,
         api_key: str,
@@ -259,7 +252,6 @@ class CloneClient(_Options):
     def predict_for_session(
         self, user_id: str, connection: Connection | None, request: Mapping[str, Any]
     ) -> Prediction:
-        """Pass the authenticated user's stored connection or explicit None for product context."""
         body = _session_request(connection, request)
         grant = connection.grant_revision if connection else 0
         return _session_result(self.predict(user_id, body), grant)
@@ -302,8 +294,6 @@ class CloneClient(_Options):
 
 
 class AsyncCloneClient(_Options):
-    """Async client with a total deadline including response-body reads, without automatic retries."""
-
     def __init__(
         self,
         api_key: str,
@@ -368,7 +358,6 @@ class AsyncCloneClient(_Options):
     async def predict_for_session(
         self, user_id: str, connection: Connection | None, request: Mapping[str, Any]
     ) -> Prediction:
-        """Pass the authenticated user's stored connection or explicit None for product context."""
         body = _session_request(connection, request)
         grant = connection.grant_revision if connection else 0
         return _session_result(await self.predict(user_id, body), grant)
