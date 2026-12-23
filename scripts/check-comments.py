@@ -10,15 +10,24 @@ from pathlib import Path
 
 
 def python_lines(text):
+    tree = ast.parse(text)
+    first_code = tree.body[0].lineno if tree.body else len(text.splitlines()) + 1
     for token in tokenize.generate_tokens(io.StringIO(text).readline):
         if token.type != tokenize.COMMENT:
             continue
-        if token.start == (1, 0) and re.match(r"#!|#\s*(?:Copyright\b|SPDX-License-Identifier:)", token.string, re.I):
+        if token.start == (1, 0) and token.string.startswith("#!"):
             continue
+        if token.start[0] < first_code:
+            if re.match(r"#\s*(?:SPDX-License-Identifier:\s*\S+|Copyright\s+(?:\(c\)|©|\d{4}))", token.string, re.I):
+                continue
+            if token.start[0] <= 2 and re.fullmatch(
+                r"#\s*(?:-\*-\s*)?coding[:=]\s*[\w.-]+(?:\s*-\*-)?\s*", token.string
+            ):
+                continue
         if re.fullmatch(r"#\s*type:\s*ignore(?:\[[\w,\s-]+\])?\s*", token.string):
             continue
         yield token.start[0]
-    for node in ast.walk(ast.parse(text)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             yield node.lineno
 
@@ -28,6 +37,10 @@ CSS_TOKEN = re.compile(r'''(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|/\*.*?(?:\*/|\
 
 def css_lines(text):
     for token in CSS_TOKEN.finditer(text):
+        if token.start() == 0 and re.match(
+            r"/\*+!?\s*(?:SPDX-License-Identifier:\s*\S+|Copyright\s+(?:\(c\)|©|\d{4})|@license\b)", token[0], re.I
+        ):
+            continue
         if token[0].startswith("/*"):
             yield text.count("\n", 0, token.start()) + 1
 
