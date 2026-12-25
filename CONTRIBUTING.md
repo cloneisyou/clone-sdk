@@ -43,7 +43,7 @@ docs/                   Integration, account, data and release guides
 
 Keep the four package entry points stable. The controller owns prediction state; React owns native input interaction; HTTP decoding is shared by browser and server transports. Generated API types have one source of truth: `openapi.json`.
 
-Errors that reach host UI or logs carry only a validated service code and HTTP status, plus `retry_after` in Python: `ClonePredictionError` in `src/http.ts` and `CloneError` in `python/src/clone_sdk/client.py`. Never put response text, prompts or credentials into them. `readResponse` maps only a JSON syntax error to `invalid_response`; rethrow aborted or failed body reads.
+Errors that reach host UI or logs carry only a code and an HTTP status, plus `retry_after` in Python: `ClonePredictionError` in `src/http.ts` and `CloneError` in `python/src/clone_sdk/client.py`. The code is either a service code that matches `[a-z][a-z0-9_]{0,127}` or one of the SDK's own fixed codes, such as `network_error` or `request_timeout`. Never put response text, prompts or credentials into them; [the Python README](python/README.md#request-handling) states the same rule for users. `readResponse` catches only a JSON `SyntaxError`, which it treats as a missing body. It rethrows aborted or failed body reads.
 
 The demo's loopback backend belongs under `examples/react`; it is not part of the runtime library. Build output is disposable and is cleaned before every build. The release manifest follows npm's actual file selection and checks each included file. `pnpm typecheck` also checks examples and test code. `pnpm test:scripts` checks cleanup and rejection of unintended package contents. Keep audit reports outside the repository.
 
