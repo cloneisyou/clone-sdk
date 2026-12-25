@@ -76,7 +76,7 @@ On Linux, use `sha256sum -c` in place of `shasum -a 256 -c`. Commit the lockfile
 4. Commit the SDK files, wait for CI, and create a matching `v<package version>` tag at that verified commit.
 5. The release workflow repeats the checks and creates a GitHub prerelease with the installable `.tgz`, SHA-256 checksum, Python wheel and source distribution. It downloads the uploaded archive using repository authentication, verifies its checksum, and tests installation. Verify the anonymous download separately after a visibility change.
 
-`npm pack` starts from a clean `dist` build, checks the actual package file selection for disclosure hazards, and creates `release-manifest.json`, which records hashes of distributed files. The external tarball checksum covers the archive, including `package.json` and the manifest. Neither a hash nor the fixture tests prove suggestion quality.
+`npm pack` starts from a clean `dist` build, checks the actual package file selection for disclosure hazards, and creates `release-manifest.json`, which records hashes of distributed files. `scripts/release-manifest.mjs` already runs inside `prepack`, so it reads npm's file selection with `npm pack --dry-run --ignore-scripts`; without that flag it would start `prepack` again. The external tarball checksum covers the archive, including `package.json` and the manifest. Neither a hash nor the fixture tests prove suggestion quality.
 
 ## Registry publication
 

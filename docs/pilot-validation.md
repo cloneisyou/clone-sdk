@@ -28,7 +28,7 @@ node scripts/pilot-metrics.mjs support ./pilot.ndjson pilot-a 10
 node scripts/pilot-metrics.mjs report ./pilot.ndjson
 ```
 
-The report separates fixture, fault and live data; shows p50/p95 latency, failures, observed sessions, event delivery failures and ordered acceptance-to-submission. Optionally set `CLONE_SDK_PILOT_LABEL` to a non-personal consenting pilot label to count repeat sessions for that pilot. Missing telemetry is unknown. Session count does not establish returning customers. Record actual repeat visits and support work with the consenting pilot; do not infer adoption from test reloads or assign invented support minutes.
+The report separates fixture, fault and live data; shows p50/p95 latency, failures, observed sessions, event delivery failures and ordered acceptance-to-submission. That funnel orders events by client occurrence time and counts only recorded deliveries; events without a timestamp and failed deliveries stay outside its denominator. Optionally set `CLONE_SDK_PILOT_LABEL` to a non-personal consenting pilot label to count repeat sessions for that pilot. Missing telemetry is unknown. Session count does not establish returning customers. Record actual repeat visits and support work with the consenting pilot; do not infer adoption from test reloads or assign invented support minutes.
 
 ## Acceptance boundary
 
