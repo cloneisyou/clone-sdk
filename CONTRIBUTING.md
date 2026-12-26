@@ -4,6 +4,8 @@ Use Node 22.13+ and pnpm 11.19.0. Run `pnpm install --frozen-lockfile` from this
 
 Run `pnpm lint` with Python 3 and Node before committing. Keep handwritten source free of comments and docstrings, including examples and tests. Put API contracts in the relevant guide, and capture behavior in tests. The generated OpenAPI types are checked by regeneration.
 
+`pnpm lint` reads shell scripts, and the `run:` and `script:` blocks of workflows (`command:` and `entrypoint:` in compose files), in the language that runs them. A heredoc or a string is code when an interpreter receives it after its options (for example `python3 - <<'PY'`, `sh -c '…'` or `node -e '…'`), when `cat` or `tee` writes it to a file of a kind the check reads, or when `ssh` runs it on one host. It is data when it goes to `$GITHUB_STEP_SUMMARY`, `$GITHUB_OUTPUT`, `$GITHUB_ENV`, `$GITHUB_PATH`, `/dev/null` or a `.md`, `.json`, `.txt`, `.csv` or `.log` file, when `gh` or `jq` reads it, or when it is assigned to a variable. Any other body fails on a line that starts with `#` or `// `. A heredoc given to `:` or `true`, and a quoted string given to `:`, is a comment and fails on every line that is not blank. A double-quoted string that holds an expansion (`$` or a backtick) is code, as in `: "${FOO:=bar}"`. A step's shell comes from `shell:` or `defaults.run.shell`; without one, the block is read as bash, also on Windows runners.
+
 Run the full checks before proposing a change.
 
 ```sh

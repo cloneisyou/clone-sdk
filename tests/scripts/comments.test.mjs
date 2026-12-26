@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import test from 'node:test';
 import { commentLines } from '../../scripts/check-comments.mjs';
 
@@ -53,4 +53,64 @@ test('checks Python, workflow and embedded web comments without flagging literal
   writeFileSync(py, '#!/usr/bin/env python3\n# coding: utf-8\n# SPDX-License-Identifier: MIT\nurl = "https://example.org/#anchor"\n');
   writeFileSync(html, '<style>/*! SPDX-License-Identifier: MIT */</style><script>const s = "<!-- text -->";</script>');
   assert.equal(lint().status, 0);
+});
+
+function lint(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'comment-lint-'));
+  try {
+    const paths = Object.entries(files).map(([name, text]) => {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+      return join(dir, name);
+    });
+    const { stderr } = spawnSync('python3', ['scripts/check-comments.py', ...paths], { encoding: 'utf8' });
+    const found = {};
+    for (const [, path, line] of stderr.matchAll(/^(.+?):(\d+): /gm)) (found[relative(dir, path)] ??= []).push(+line);
+    return Object.fromEntries(Object.entries(found).map(([name, lines]) => [name, lines.sort((a, b) => a - b)]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('reads heredocs and strings in the language of the program that reads them', () => {
+  const script = [
+    "python3 - <<'PY'", "print('# data')", '    # note', 'PY', 'cat > unit <<UNIT', 'ExecStart=$BIN', '# note', 'UNIT',
+    "sh -euc '", '  # note', '  echo "# data"', "'", 'echo "$(', '  # note', '  date)"',
+    "printf '%s\\n' '#literal' \"#!/bin/sh\"", 'cat >> "$GITHUB_STEP_SUMMARY" <<\'EOF\'', '# Release summary', 'EOF',
+    "gh pr comment 1 --body-file - <<'EOF'", '# Heading', 'EOF', "cat <<'PY' | python3 -", '"""Docstring."""', 'PY',
+    "ssh deploy@host <<'EOF'", '# drain first', 'EOF', "x='", "# data in a variable'", "jq -n '", "# data for jq'", '',
+  ];
+  assert.deepEqual(lint({ 'run.sh': script.join('\n') }), { 'run.sh': [3, 7, 10, 14, 24, 27] });
+});
+
+test('reads workflow and compose blocks by their shell and treats other blocks as data', () => {
+  const workflow = [
+    'on: push', 'jobs:', '  a:', '    runs-on: ubuntu-latest', '    defaults:', '      run:', '        shell: python',
+    '    steps:', '      - run: |', '          """Docstring."""', '      - shell: bash', '        run: |',
+    "          echo '# data'", '          cat >> "$GITHUB_OUTPUT" <<EOF', '          body<<BODY', '          # Heading',
+    '          BODY', '          EOF', "          python3 -c '", "          # note'",
+    `      - uses: actions/github-script@${'a'.repeat(40)} # v7`, '        with:', '          script: |',
+    '            const body = `', '            # Deploy report', '            `', '            /* note */',
+    '          body: |', '            # Heading', '',
+  ];
+  const compose = 'services:\n  app:\n    command: |\n      # note\n';
+  assert.deepEqual(lint({ 'ci.yml': workflow.join('\n'), 'compose.yaml': compose, 'prompts.yaml': compose }),
+    { 'ci.yml': [10, 20, 27], 'compose.yaml': [4] });
+});
+
+test('reads block-comment idioms and arithmetic, and reads an unterminated heredoc as shell', () => {
+  const script = [
+    '(( n = 1 << 2 ))', 'echo ok # note', ": <<'NOTE'", 'Drain the host first.', 'NOTE', ': "${FOO:=bar}"',
+    ': "${A:=${B:-x}}"', ': "$((count++))"', ': "$(mkdir -p out)"', ": '", 'Drain it.', "'", 'true <<EOF', 'Prose.',
+    'EOF', 'cat <<EOF', 'echo ok # note', '',
+  ];
+  assert.deepEqual(lint({ 'run.sh': script.join('\n') }), { 'run.sh': [2, 4, 11, 14, 17] });
+});
+
+test('reads YAML quotes only at the start of a value and skips every block scalar', () => {
+  const yaml = [
+    "name: Don't stop # note", 'args:', '  - |', '    # data', 'x: &a |', '  # data', 'msg: "first',
+    '  # still a string"', "other: 'first", "  # still a string'", 'y: *a # note', '',
+  ];
+  assert.deepEqual(lint({ 'a.yaml': yaml.join('\n') }), { 'a.yaml': [1, 11] });
 });
