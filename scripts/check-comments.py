@@ -350,7 +350,7 @@ class Shell:
         for delimiter, strip, command in self.pending:
             end = re.compile((r"^\t*" if strip else "^") + re.escape(delimiter) + "$", re.M).search(self.text, i)
             if end:
-                self.heredocs.append((i, end.start(), command))
+                self.heredocs.append((i, end.start(), command, strip))
                 i = end.end() + 1
         self.pending = []
         return i
@@ -434,8 +434,9 @@ def bash_lines(text):
         elif kind != "data":
             body = re.sub(r'\\([\\"`$])', r"\1", body) if quote == '"' else body
             found += shift(comment_lines(kind, body), line_of(text, start) - 1)
-    for start, end, command in shell.heredocs:
+    for start, end, command, strip in shell.heredocs:
         kind, body = reader_kind(command), text[start:end]
+        body = re.sub(r"(?m)^\t+", "", body) if strip else body
         if kind != "data":
             lines = prose(body) if kind == "comment" else line_rule(body, False) if kind is None \
                 else comment_lines(kind, body)
