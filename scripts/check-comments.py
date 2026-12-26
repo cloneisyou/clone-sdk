@@ -134,7 +134,11 @@ STDIN = {"-", "-s", "--"}
 LINE_RULE = re.compile(r"\s*(?:#(?:\s|$)|//\s)")
 COMPOSE = re.compile(r"(?:docker-)?compose(?:\.[\w-]+)*\.ya?ml")
 YAML_KEY = re.compile(r"( *)((?:- +)?)([\w./-]+|\"[^\"]*\"|'[^']*'):(?=\s|$)[ \t]*(.*)")
-BLOCK = re.compile(r"[|>][-+0-9]*(?:\s+#.*)?$")
+BLOCK = re.compile(r"(?:[&!]\S*\s+)*[|>][-+0-9]*(?:\s+#.*)?$")
+ITEM = re.compile(r"( *)- +(.*)")
+YAML_TOKEN = re.compile(r"(?:^[ \t]*|[:?-][ \t]+|[\[{,][ \t]*)(?:\"(?:\\.|[^\"\\])*\"|'(?:''|[^'])*')|(?<!\S)#[^\n]*",
+                        re.M)
+ARITHMETIC = re.compile(r"\(\((?:[^()]|\([^()]*\))*\)\)")
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]*)'|\"([^\"\n]*)\"|\\?([^\s;&|()<>]+))")
 REDIRECT = re.compile(r"<<<|(?:\d+|&)?(?:>>|>\||>&|<&|<>|>|<)(?![(<])")
 OPERATOR = re.compile(r"\|\||&&|\|&|;;&?|;&|[;&|()]")
@@ -234,13 +238,12 @@ def block_lines(entries, index, body):
 
 
 def yaml_lines(text, name):
-    lines, offsets, entries, stack, blocks, spans, found, row = text.split("\n"), starts(text), [], [], [], [], [], 0
+    lines, entries, stack, blocks, found, row = text.split("\n"), [], [], [], [], 0
     keys = {"run", "script"} | ({"command", "entrypoint"} if COMPOSE.fullmatch(PurePath(name).name) else set())
+    masked = list(lines)
     while row < len(lines):
-        line, match, end, offset = lines[row], YAML_KEY.match(lines[row]), row + 1, offsets[row]
-        spans += [(offset + token.start(), offset + token.end())
-                  for token in CONFIG_TOKEN.finditer(line, match.start(4) if match else 0)
-                  if token[0].startswith("#") and not (PIN.search(line[:token.start()]) and TAG.fullmatch(token[0]))]
+        line, match, end = lines[row], YAML_KEY.match(lines[row]), row + 1
+        item = None if match else ITEM.match(line)
         if match:
             column, last = len(match[1]) + len(match[2]), None
             while stack and entries[stack[-1]][0] >= column:
@@ -249,12 +252,19 @@ def yaml_lines(text, name):
             entries.append((column, match[3].strip("'\""), match[4], stack[-1] if stack else None,
                             entries[last][4] if same else len(entries)))
             stack.append(len(entries) - 1)
-        while match and BLOCK.match(match[4]) and end < len(lines) \
-                and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip(" ")) > entries[-1][0]):
+        value, column = (match[4], entries[-1][0]) if match else (item[2], len(item[1])) if item else ("", 0)
+        while BLOCK.match(value) and end < len(lines) \
+                and (not lines[end].strip() or len(lines[end]) - len(lines[end].lstrip(" ")) > column):
+            masked[end] = " " * len(lines[end])
             end += 1
         if match and BLOCK.match(match[4]) and entries[-1][1] in keys:
             blocks.append((len(entries) - 1, "\n".join(lines[row + 1:end]), row + 1))
         row = end
+    joined, spans = "\n".join(masked), []
+    for token in YAML_TOKEN.finditer(joined):
+        before = joined[joined.rfind("\n", 0, token.start()) + 1:token.start()]
+        if token[0].startswith("#") and not (PIN.search(before) and TAG.fullmatch(token[0])):
+            spans.append(token.span())
     for index, body, base in blocks:
         found += shift(block_lines(entries, index, body), base)
     return unnoticed(text, spans) + found
@@ -279,6 +289,7 @@ class Shell:
         text, command = self.text, Command()
         while i < len(text) and not (close and text.startswith(close, i)):
             heredoc, redirect, operator = HEREDOC.match(text, i), REDIRECT.match(text, i), OPERATOR.match(text, i)
+            arithmetic = ARITHMETIC.match(text, i)
             if text[i] in " \t\r" or text.startswith("\\\n", i):
                 i += 2 if text[i] == "\\" else 1
             elif text[i] == "\n":
@@ -286,6 +297,8 @@ class Shell:
             elif text[i] == "#":
                 self.comments.append(i)
                 i = re.compile(r"[^\n]*").match(text, i).end()
+            elif arithmetic:
+                i = arithmetic.end()
             elif heredoc:
                 self.pending.append((next(g for g in heredoc.groups()[1:] if g is not None), heredoc[1], command))
                 i = heredoc.end()
@@ -336,8 +349,9 @@ class Shell:
     def bodies(self, i):
         for delimiter, strip, command in self.pending:
             end = re.compile((r"^\t*" if strip else "^") + re.escape(delimiter) + "$", re.M).search(self.text, i)
-            self.heredocs.append((i, end.start() if end else len(self.text), command))
-            i = end.end() + 1 if end else len(self.text)
+            if end:
+                self.heredocs.append((i, end.start(), command))
+                i = end.end() + 1
         self.pending = []
         return i
 
@@ -360,6 +374,8 @@ def target_kind(text):
 
 
 def reader_kind(command):
+    if command.words and command.words[0].text in (":", "true"):
+        return "comment"
     while command is not None:
         texts = [word.text for word in command.words]
         kind, end = code_start(texts)
@@ -391,10 +407,16 @@ def string_kind(text, part, word, command):
     if word in command.assignments:
         return "data" if ASSIGNMENT.fullmatch(text[word.start:part[1]]) else None
     texts = [other.text for other in command.words[:command.words.index(word)]]
+    if texts[:1] == [":"] and re.sub(r"\$\{[^}]*\}|\$\w+|\s", "", text[part[1] + 1:part[2] - 1]):
+        return "comment"
     kind, end = code_start(texts)
     if part[1] == word.start and kind and end == len(texts) - 1 and re.fullmatch(CODE_FLAGS[kind], texts[end]):
         return kind
     return "data" if part[1] == word.start and texts and texts[0].rsplit("/", 1)[-1] in {"gh", "jq"} else None
+
+
+def prose(body):
+    return [number for number, line in enumerate(body.split("\n"), 1) if line.strip()]
 
 
 def bash_lines(text):
@@ -406,13 +428,16 @@ def bash_lines(text):
         if kind is None:
             found += shift(line_rule(text[start:end], True, [(a - start, b - start) for a, b in nested]),
                            line_of(text, start) - 1)
+        elif kind == "comment":
+            found += shift(prose(body), line_of(text, start) - 1)
         elif kind != "data":
             body = re.sub(r'\\([\\"`$])', r"\1", body) if quote == '"' else body
             found += shift(comment_lines(kind, body), line_of(text, start) - 1)
     for start, end, command in shell.heredocs:
         kind, body = reader_kind(command), text[start:end]
         if kind != "data":
-            lines = line_rule(body, False) if kind is None else comment_lines(kind, body)
+            lines = prose(body) if kind == "comment" else line_rule(body, False) if kind is None \
+                else comment_lines(kind, body)
             found += shift(lines, line_of(text, start) - 1)
     return found
 

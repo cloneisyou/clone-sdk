@@ -147,3 +147,19 @@ test('names a file whose comments it cannot read', (t) => {
   assert.match(result.stderr, /main\.go: scripts\/check-comments\.py cannot read this file type/);
   assert.match(result.stderr, /bad\.py: is not UTF-8/);
 });
+
+test('reads block-comment idioms and arithmetic, and reads an unterminated heredoc as shell', () => {
+  const script = [
+    '(( n = 1 << 2 ))', 'echo ok # note', ": <<'NOTE'", 'Drain the host first.', 'NOTE', ': "${FOO:=bar}"', ": '",
+    'Drain it.', "'", 'true <<EOF', 'Prose.', 'EOF', 'cat <<EOF', 'echo ok # note', '',
+  ];
+  assert.deepEqual(lint({ 'run.sh': script.join('\n') }), { 'run.sh': [2, 4, 8, 11, 14] });
+});
+
+test('reads YAML quotes only at the start of a value and skips every block scalar', () => {
+  const yaml = [
+    "name: Don't stop # note", 'args:', '  - |', '    # data', 'x: &a |', '  # data', 'msg: "first',
+    '  # still a string"', "other: 'first", "  # still a string'", 'y: *a # note', '',
+  ];
+  assert.deepEqual(lint({ 'a.yaml': yaml.join('\n') }), { 'a.yaml': [1, 11] });
+});
