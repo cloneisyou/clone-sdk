@@ -152,11 +152,15 @@ test('reads npmrc trailing comments, ruff directive forms, SVG ECMAScript and re
   const reference = '/// <reference types="node" resolution-mode="require" />\nexport {};';
   assert.deepEqual(commentLines('api.d.ts', reference), []);
   const python = ['# flake8: noqa', '# ruff: isort: skip_file', 'import os  # noqa : F401', 'x = f()  # type: ignore'];
+  const npmrc = [
+    'save-exact=true # note', 'fund=false ; note', 'registry="https://x/#a"', "init-author-name=O'Brien # me",
+    'foo=a "b # c"', 'abc=abc;semi', 'registry=https://x.test/#frag', 'foo=a\\#b', '',
+  ];
   assert.deepEqual(lint({
-    '.npmrc': 'save-exact=true # note\nfund=false ; note\nregistry="https://x/#a"\n',
+    '.npmrc': npmrc.join('\n'),
     'tool.py': `${python.join('\n')}\n`,
     'logo.svg': '<svg><script type="text/ecmascript">// note\nlet a = 1</script></svg>\n',
-  }), { '.npmrc': [1, 2], 'tool.py': [4], 'logo.svg': [1] });
+  }), { '.npmrc': [1, 2, 4, 5, 6, 7], 'tool.py': [4], 'logo.svg': [1] });
 });
 
 test('names a Python file that does not parse instead of passing it', (t) => {
