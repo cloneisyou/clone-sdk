@@ -350,7 +350,8 @@ def string_kind(text, part, word, command):
     if word in command.assignments:
         return "data" if ASSIGNMENT.fullmatch(text[word.start:part[1]]) else None
     texts = [other.text for other in command.words[:command.words.index(word)]]
-    if texts[:1] == [":"] and re.sub(r"\$\{[^}]*\}|\$\w+|\s", "", text[part[1] + 1:part[2] - 1]):
+    body = re.sub(r"\\.", "", text[part[1] + 1:part[2] - 1])
+    if texts[:1] == [":"] and body.strip() and not (part[0] == '"' and re.search(r"[$`]", body)):
         return "comment"
     kind, end = code_start(texts)
     if part[1] == word.start and kind and end == len(texts) - 1 and re.fullmatch(CODE_FLAGS[kind], texts[end]):

@@ -100,10 +100,11 @@ test('reads workflow and compose blocks by their shell and treats other blocks a
 
 test('reads block-comment idioms and arithmetic, and reads an unterminated heredoc as shell', () => {
   const script = [
-    '(( n = 1 << 2 ))', 'echo ok # note', ": <<'NOTE'", 'Drain the host first.', 'NOTE', ': "${FOO:=bar}"', ": '",
-    'Drain it.', "'", 'true <<EOF', 'Prose.', 'EOF', 'cat <<EOF', 'echo ok # note', '',
+    '(( n = 1 << 2 ))', 'echo ok # note', ": <<'NOTE'", 'Drain the host first.', 'NOTE', ': "${FOO:=bar}"',
+    ': "${A:=${B:-x}}"', ': "$((count++))"', ': "$(mkdir -p out)"', ": '", 'Drain it.', "'", 'true <<EOF', 'Prose.',
+    'EOF', 'cat <<EOF', 'echo ok # note', '',
   ];
-  assert.deepEqual(lint({ 'run.sh': script.join('\n') }), { 'run.sh': [2, 4, 8, 11, 14] });
+  assert.deepEqual(lint({ 'run.sh': script.join('\n') }), { 'run.sh': [2, 4, 11, 14, 17] });
 });
 
 test('reads YAML quotes only at the start of a value and skips every block scalar', () => {
