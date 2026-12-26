@@ -5,7 +5,8 @@ import ts from 'typescript';
 
 const script = (directive) => String.raw`\/\/\s*(?:${directive})\s*|\/\*+[\s*]*(?:${directive})[\s*]*\*\/`;
 const directives = [
-  String.raw`\/\/\/\s*<reference\s+(?:path|types|lib|no-default-lib)=(?:'[^']*'|"[^"]*")\s*\/>\s*`,
+  String.raw`\/\/\/\s*<reference(?:\s+(?:path|types|lib|no-default-lib|resolution-mode|preserve)=`
+    + String.raw`(?:'[^']*'|"[^"]*"))+\s*\/>\s*`,
   script(String.raw`@ts-(?:check|nocheck|ignore|expect-error)|@jsx(?:ImportSource|Runtime|Frag)?\s+[\w.@/$-]+`),
   script(String.raw`[@#]__PURE__|@vite-ignore|@vitest-environment\s+[\w-]+`),
   String.raw`\/\/[#@]\s*sourceMappingURL=\S+\s*|\/\*[#@]\s*sourceMappingURL=\S+\s*\*\/`,

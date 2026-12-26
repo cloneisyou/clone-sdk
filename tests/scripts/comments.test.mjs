@@ -118,7 +118,7 @@ test('reads Python directives in full and counts every docstring form', () => {
     "__doc__ = 'x'", 'f.__doc__ = None', "setattr(f, '__doc__', 'y')", "a, __doc__ = 1, f'z{x}'", 'def g():',
     '    f"""What {x} does."""', '',
   ];
-  assert.deepEqual(lint({ 'tool.py': python.join('\n') }), { 'tool.py': [3, 5, 7, 8, 10, 11, 13] });
+  assert.deepEqual(lint({ 'tool.py': python.join('\n') }), { 'tool.py': [3, 5, 6, 7, 8, 10, 11, 13] });
 });
 
 test('reads every covered file type and keeps only the notices before the content', () => {
@@ -146,6 +146,27 @@ test('names a file whose comments it cannot read', (t) => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /main\.go: scripts\/check-comments\.py cannot read this file type/);
   assert.match(result.stderr, /bad\.py: is not UTF-8/);
+});
+
+test('reads npmrc trailing comments, ruff directive forms, SVG ECMAScript and reference attributes', () => {
+  const reference = '/// <reference types="node" resolution-mode="require" />\nexport {};';
+  assert.deepEqual(commentLines('api.d.ts', reference), []);
+  const python = ['# flake8: noqa', '# ruff: isort: skip_file', 'import os  # noqa : F401', 'x = f()  # type: ignore'];
+  assert.deepEqual(lint({
+    '.npmrc': 'save-exact=true # note\nfund=false ; note\nregistry="https://x/#a"\n',
+    'tool.py': `${python.join('\n')}\n`,
+    'logo.svg': '<svg><script type="text/ecmascript">// note\nlet a = 1</script></svg>\n',
+  }), { '.npmrc': [1, 2], 'tool.py': [4], 'logo.svg': [1] });
+});
+
+test('names a Python file that does not parse instead of passing it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'comment-lint-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'bad.py'), 'def f(:\n    """Explains f."""\n');
+  const result = spawnSync('python3', ['scripts/check-comments.py', join(dir, 'bad.py')], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /bad\.py: scripts\/check-comments\.py cannot parse this file with Python \d+\.\d+ \(/);
+  assert.equal(result.stderr.trim().split('\n').length, 1);
 });
 
 test('reads block-comment idioms and arithmetic, and reads an unterminated heredoc as shell', () => {

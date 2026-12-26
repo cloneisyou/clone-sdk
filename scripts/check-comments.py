@@ -11,9 +11,8 @@ from pathlib import Path, PurePath
 LICENSE = re.compile(r"copyright\s+(?:\(c\)|©|(?:19|20)\d\d)|^[\s/#;*!<>-]*(?:©|\(c\))\s*(?:19|20)\d\d"
                      r"|SPDX-License-Identifier:\s*\S|@license\b", re.I)
 CODES = r"[A-Z]+[0-9]+(?:(?:\s*,\s*|\s+)[A-Z]+[0-9]+)*"
-PYTHON_DIRECTIVE = re.compile(rf"#\s*(?:ruff:\s*)?[Nn][Oo][Qq][Aa](?::\s*{CODES})?\s*"
-                              r"|#\s*isort:\s*(?:off|on|skip|skip_file|split)\s*"
-                              r"|#\s*type:\s*ignore(?:\[[\w-]+(?:\s*,\s*[\w-]+)*\])?\s*")
+PYTHON_DIRECTIVE = re.compile(rf"#\s*(?:(?:ruff|flake8)\s*:\s*)?(?i:noqa)(?:\s*:\s*{CODES})?\s*"
+                              r"|#\s*(?:ruff:\s*)?isort:\s*(?:off|on|skip|skip_file|split)\s*")
 
 
 def docstring(value):
@@ -80,7 +79,7 @@ class Markup(HTMLParser):
             self.embedded = "style"
         elif tag == "script":
             kind = (dict(attrs).get("type") or "").lower()
-            if kind in ("", "module", "text/javascript", "application/javascript"):
+            if re.fullmatch(r"|module|(?:text|application)/(?:java|ecma)script", kind):
                 self.embedded = "script"
 
     def handle_endtag(self, tag):
@@ -112,11 +111,12 @@ LANGUAGES = {suffix: kind for kind, suffixes in {
 }.items() for suffix in suffixes.split()}
 NAMED = {
     ".gitignore": "git", ".gitattributes": "git", ".npmignore": "git", ".dockerignore": "git", "CODEOWNERS": "hash",
-    ".git-blame-ignore-revs": "revs", ".npmrc": "ini", "Gemfile": "unread", "Podfile": "unread", "Fastfile": "unread",
+    ".git-blame-ignore-revs": "revs", ".npmrc": "npmrc", "Gemfile": "unread", "Podfile": "unread", "Fastfile": "unread",
     "Makefile": "unread",
 }
 MARKERS = {
     "git": r"^\s*#", "ini": r"^\s*[#;]", "dotenv": r"^\s*#(?!\s*[A-Za-z_]\w*=)", "hash": r"(?<!\S)#", "revs": r"#",
+    "npmrc": r"^(?:\"[^\"]*\"|'[^']*'|[^\"'])*?(?<!\S)[#;]",
 }
 GENERATED = {"src/generated/api-types.ts", "pnpm-lock.yaml"}
 PROLOGUE = re.compile(r"(?i:\s|\ufeff|<\?xml[^>]*\?>|<!DOCTYPE[^>]*>)*")
@@ -492,9 +492,15 @@ def check(paths):
             problems.append(f"{path}: scripts/check-comments.py cannot read this file type. Add a reader with a test.")
             continue
         try:
-            found = comment_lines(kind, Path(path).read_bytes().decode("utf-8"), path) if kind else []
+            text = Path(path).read_bytes().decode("utf-8") if kind else ""
+            found = list(python_lines(text)) if kind == "python" else comment_lines(kind, text, path) if kind else []
         except UnicodeDecodeError:
             problems.append(f"{path}: is not UTF-8, so scripts/check-comments.py cannot read it. Save it as UTF-8.")
+            continue
+        except (SyntaxError, ValueError, tokenize.TokenError) as error:
+            version = ".".join(map(str, sys.version_info[:2]))
+            problems.append(f"{path}: scripts/check-comments.py cannot parse this file with Python {version} "
+                            f"({str(error).splitlines()[0]}). Fix it, or run the check with Python 3.11 or newer.")
             continue
         lines = sorted({line for line in found if isinstance(line, int)})
         problems += [f"{path}:{line}: remove the comment or document the contract in docs/" for line in lines]
