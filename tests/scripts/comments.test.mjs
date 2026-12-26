@@ -98,6 +98,81 @@ test('reads workflow and compose blocks by their shell and treats other blocks a
     { 'ci.yml': [10, 20, 27], 'compose.yaml': [4] });
 });
 
+test('accepts a directive only in its own syntax and a notice only before the code', () => {
+  assert.deepEqual(commentLines('api.ts', '// @ts-expect-error the fixture passes a string\nexport {};'), [1]);
+  const prose = '// @ts-nocheck generated\n/// <reference types="node" /> for tests\n';
+  assert.deepEqual(commentLines('api.ts', prose), [1, 2]);
+  const kept = 'const b = /* @__PURE__ */ f();\nimport(/* @vite-ignore */ a);\n//# sourceMappingURL=a.js.map';
+  assert.deepEqual(commentLines('api.ts', kept), []);
+  assert.deepEqual(commentLines('api.ts', "'use client'\n/** @license MIT */\nexport const a = 1;"), []);
+  assert.deepEqual(commentLines('api.ts', '// Licensed under MIT\nexport {};'), [1]);
+  const typed = '/** @type {number} */\nlet a;\n/** @type {number} because {x} */\nlet b;';
+  assert.deepEqual(commentLines('tool.mjs', typed), [3]);
+  assert.deepEqual(commentLines('api.ts', typed), [1, 3]);
+});
+
+test('reads Python directives in full and counts every docstring form', () => {
+  const python = [
+    '#!/usr/bin/env python3', '# SPDX-License-Identifier: MIT', '# note', 'import os, sys  # noqa: E401 F401',
+    'x = 1  # noqa: E501 because', 'y = 2  # type: ignore[assignment]  # noqa: F841', 'z = 3  # type: list[int]',
+    "__doc__ = 'x'", 'f.__doc__ = None', "setattr(f, '__doc__', 'y')", "a, __doc__ = 1, f'z{x}'", 'def g():',
+    '    f"""What {x} does."""', '',
+  ];
+  assert.deepEqual(lint({ 'tool.py': python.join('\n') }), { 'tool.py': [3, 5, 6, 7, 8, 10, 11, 13] });
+});
+
+test('reads every covered file type and keeps only the notices before the content', () => {
+  assert.deepEqual(lint({
+    CODEOWNERS: '# Owners\n* @owner # reviews\n', '.git-blame-ignore-revs': '1a74c0d # moved\n',
+    'requirements.txt': 'a==1 # pin\nb @ https://x/b.whl#sha256=0\n', '.env.example': '# OPTIONAL=\n# note\n',
+    'app.service': '[Service]\n; note\n', 'tsconfig.json': '{\n  // note\n}\n',
+    tool: '#!/usr/bin/env python3\n"""D."""\n',
+    'logo.svg': '<?xml version="1.0"?>\n<!-- Copyright 2026 Clone -->\n<svg><style>/* a */</style><!-- b --></svg>\n',
+    'page.html': '<!DOCTYPE html>\n<!-- SPDX-License-Identifier: MIT -->\n<html></html>\n',
+    'run.sh': '#!/bin/sh\n# SPDX-License-Identifier: MIT\n# note\necho\n', 'a.toml': 's = """\n# text\n"""\n# note\n',
+  }), {
+    CODEOWNERS: [1, 2], '.git-blame-ignore-revs': [1], 'requirements.txt': [1], '.env.example': [2], 'app.service': [2],
+    'tsconfig.json': [2], tool: [2], 'logo.svg': [3], 'run.sh': [3], 'a.toml': [4],
+  });
+});
+
+test('names a file whose comments it cannot read', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'comment-lint-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'main.go'), 'package main\n');
+  writeFileSync(join(dir, 'bad.py'), Buffer.from([0x78, 0x3d, 0xff, 0x0a]));
+  const paths = [join(dir, 'main.go'), join(dir, 'bad.py')];
+  const result = spawnSync('python3', ['scripts/check-comments.py', ...paths], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /main\.go: scripts\/check-comments\.py cannot read this file type/);
+  assert.match(result.stderr, /bad\.py: is not UTF-8/);
+});
+
+test('reads npmrc trailing comments, ruff directive forms, SVG ECMAScript and reference attributes', () => {
+  const reference = '/// <reference types="node" resolution-mode="require" />\nexport {};';
+  assert.deepEqual(commentLines('api.d.ts', reference), []);
+  const python = ['# flake8: noqa', '# ruff: isort: skip_file', 'import os  # noqa : F401', 'x = f()  # type: ignore'];
+  const npmrc = [
+    'save-exact=true # note', 'fund=false ; note', 'registry="https://x/#a"', "init-author-name=O'Brien # me",
+    'foo=a "b # c"', 'abc=abc;semi', 'registry=https://x.test/#frag', 'foo=a\\#b', '',
+  ];
+  assert.deepEqual(lint({
+    '.npmrc': npmrc.join('\n'),
+    'tool.py': `${python.join('\n')}\n`,
+    'logo.svg': '<svg><script type="text/ecmascript">// note\nlet a = 1</script></svg>\n',
+  }), { '.npmrc': [1, 2, 4, 5, 6, 7], 'tool.py': [4], 'logo.svg': [1] });
+});
+
+test('names a Python file that does not parse instead of passing it', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'comment-lint-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'bad.py'), 'def f(:\n    """Explains f."""\n');
+  const result = spawnSync('python3', ['scripts/check-comments.py', join(dir, 'bad.py')], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /bad\.py: scripts\/check-comments\.py cannot parse this file with Python \d+\.\d+ \(/);
+  assert.equal(result.stderr.trim().split('\n').length, 1);
+});
+
 test('reads block-comment idioms and arithmetic, and reads an unterminated heredoc as shell', () => {
   const script = [
     '(( n = 1 << 2 ))', 'echo ok # note', ": <<'NOTE'", 'Drain the host first.', 'NOTE', ': "${FOO:=bar}"',

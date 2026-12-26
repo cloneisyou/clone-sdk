@@ -8,6 +8,29 @@ import tokenize
 from html.parser import HTMLParser
 from pathlib import Path, PurePath
 
+LICENSE = re.compile(r"copyright\s+(?:\(c\)|©|(?:19|20)\d\d)|^[\s/#;*!<>-]*(?:©|\(c\))\s*(?:19|20)\d\d"
+                     r"|SPDX-License-Identifier:\s*\S|@license\b", re.I)
+CODES = r"[A-Z]+[0-9]+(?:(?:\s*,\s*|\s+)[A-Z]+[0-9]+)*"
+PYTHON_DIRECTIVE = re.compile(rf"#\s*(?:(?:ruff|flake8)\s*:\s*)?(?i:noqa)(?:\s*:\s*{CODES})?\s*"
+                              r"|#\s*(?:ruff:\s*)?isort:\s*(?:off|on|skip|skip_file|split)\s*")
+
+
+def docstring(value):
+    return isinstance(value, ast.JoinedStr) or isinstance(value, ast.Constant) and isinstance(value.value, (str, bytes))
+
+
+def doc_values(node):
+    if isinstance(node, ast.Expr):
+        return [node.value]
+    if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "setattr" and len(node.args) == 3:
+        return [node.args[2]] if getattr(node.args[1], "value", None) == "__doc__" else []
+    if not isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)) or node.value is None:
+        return []
+    pairs = [(target, node.value) for target in (node.targets if isinstance(node, ast.Assign) else [node.target])]
+    pairs += [pair for target, value in pairs if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple)
+              for pair in zip(target.elts, value.elts)]
+    return [value for target, value in pairs if getattr(target, "id", getattr(target, "attr", None)) == "__doc__"]
+
 
 def python_lines(text):
     tree = ast.parse(text)
@@ -18,17 +41,17 @@ def python_lines(text):
         if token.start == (1, 0) and token.string.startswith("#!"):
             continue
         if token.start[0] < first_code:
-            if re.match(r"#\s*(?:SPDX-License-Identifier:\s*\S+|Copyright\s+(?:\(c\)|©|\d{4}))", token.string, re.I):
+            if LICENSE.search(token.string):
                 continue
             if token.start[0] <= 2 and re.fullmatch(
                 r"#\s*(?:-\*-\s*)?coding[:=]\s*[\w.-]+(?:\s*-\*-)?\s*", token.string
             ):
                 continue
-        if re.fullmatch(r"#\s*type:\s*ignore(?:\[[\w,\s-]+\])?\s*", token.string):
+        if all(PYTHON_DIRECTIVE.fullmatch(part) for part in re.split(r"\s+(?=#)", token.string)):
             continue
         yield token.start[0]
     for node in ast.walk(tree):
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+        if any(map(docstring, doc_values(node))):
             yield node.lineno
 
 
@@ -37,9 +60,7 @@ CSS_TOKEN = re.compile(r'''(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|/\*.*?(?:\*/|\
 
 def css_lines(text):
     for token in CSS_TOKEN.finditer(text):
-        if token.start() == 0 and re.match(
-            r"/\*+!?\s*(?:SPDX-License-Identifier:\s*\S+|Copyright\s+(?:\(c\)|©|\d{4})|@license\b)", token[0], re.I
-        ):
+        if token.start() == 0 and LICENSE.search(token[0]):
             continue
         if token[0].startswith("/*"):
             yield text.count("\n", 0, token.start()) + 1
@@ -49,6 +70,7 @@ class Markup(HTMLParser):
     def __init__(self):
         super().__init__()
         self.lines = []
+        self.comments = []
         self.scripts = []
         self.embedded = None
 
@@ -57,7 +79,7 @@ class Markup(HTMLParser):
             self.embedded = "style"
         elif tag == "script":
             kind = (dict(attrs).get("type") or "").lower()
-            if kind in ("", "module", "text/javascript", "application/javascript"):
+            if re.fullmatch(r"|module|(?:text|application)/(?:java|ecma)script", kind):
                 self.embedded = "script"
 
     def handle_endtag(self, tag):
@@ -66,12 +88,13 @@ class Markup(HTMLParser):
 
     def handle_data(self, data):
         if self.embedded == "script" and data.strip():
+            data = re.sub(r"<!\[CDATA\[|\]\]>", lambda match: " " * len(match[0]), data)
             self.scripts.append((self.getpos()[0] - 1, data))
         elif self.embedded == "style":
             self.lines.extend(self.getpos()[0] + line - 1 for line in css_lines(data))
 
     def handle_comment(self, data):
-        self.lines.append(self.getpos()[0])
+        self.comments.append((self.getpos(), len(data) + 7))
 
 
 CONFIG_TOKEN = re.compile(r"""'(?:''|[^'])*'|"(?:\\.|[^"\\])*"|(?<!\S)#[^\n]*""")
@@ -79,22 +102,25 @@ PIN = re.compile(r"@[a-f0-9]{40}\s+$")
 TAG = re.compile(r"#\s*v?\d+(?:\.\d+){0,3}\s*$")
 
 
-def config_lines(path):
-    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        if path.name == ".gitignore":
-            if line.startswith("#"):
-                yield n
-            continue
-        for token in CONFIG_TOKEN.finditer(line):
-            if not token[0].startswith("#"):
-                continue
-            yield n
-
-
 LANGUAGES = {suffix: kind for kind, suffixes in {
-    "bash": ".sh .bash .zsh", "yaml": ".yaml .yml", "python": ".py .pyi", "css": ".css",
-    "javascript": ".js .jsx .mjs .cjs", "typescript": ".ts .tsx .mts .cts",
+    "bash": ".sh .bash .zsh", "yaml": ".yaml .yml", "python": ".py .pyi", "css": ".css", "toml": ".toml",
+    "javascript": ".js .jsx .mjs .cjs", "typescript": ".ts .tsx .mts .cts", "json": ".jsonc", "html": ".html",
+    "xml": ".xml .plist .svg", "ini": ".ini .service .socket .timer .mount .path .target",
+    "unread": ".swift .kt .kts .java .rs .cc .cpp .hpp .h .c .go .m .mm .ps1 .psm1 .tf .hcl .sql .graphql .astro .rb "
+              ".podspec .gradle .qml .zig",
 }.items() for suffix in suffixes.split()}
+NAMED = {
+    ".gitignore": "git", ".gitattributes": "git", ".npmignore": "git", ".dockerignore": "git", "CODEOWNERS": "hash",
+    ".git-blame-ignore-revs": "revs", ".npmrc": "npmrc", "Gemfile": "unread", "Podfile": "unread", "Fastfile": "unread",
+    "Makefile": "unread",
+}
+MARKERS = {
+    "git": r"^\s*#", "ini": r"^\s*[#;]", "dotenv": r"^\s*#(?!\s*[A-Za-z_]\w*=)", "hash": r"(?<!\S)#", "revs": r"#",
+    "npmrc": r"(?:\\.|[^\\#;])*[#;]",
+}
+GENERATED = {"src/generated/api-types.ts", "pnpm-lock.yaml"}
+PROLOGUE = re.compile(r"(?i:\s|\ufeff|<\?xml[^>]*\?>|<!DOCTYPE[^>]*>)*")
+TOML_TOKEN = re.compile(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\'|#[^\n]*')
 INTERPRETERS = {
     "bash": r"(?:ba|z|da|k)?sh", "python": r"python[\d.]*|pypy3?", "javascript": r"node|deno|bun", "ruby": r"ruby",
     "powershell": r"pwsh|powershell",
@@ -121,6 +147,10 @@ ASSIGNMENT = re.compile(r"[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=")
 STOP = set(" \t\r\n;&|()<>")
 
 
+def starts(text):
+    return [0] + [match.end() for match in re.finditer("\n", text)]
+
+
 def line_of(text, offset):
     return text.count("\n", 0, offset) + 1
 
@@ -130,7 +160,34 @@ def shift(found, by):
 
 
 def kind_of(name):
-    return LANGUAGES.get(PurePath(name).suffix)
+    path = PurePath(name)
+    if path.name.startswith("Dockerfile") and not path.name.endswith("ignore") or path.name.endswith(".Dockerfile"):
+        return "unread"
+    if path.suffix == ".tftpl":
+        return kind_of(path.stem)
+    if re.fullmatch(r"requirements[\w.-]*\.(?:txt|in)|[\w.-]*constraints[\w.-]*\.txt", path.name):
+        return "hash"
+    if re.fullmatch(r"[jt]sconfig(?:\.[\w-]+)*\.json", path.name):
+        return "json"
+    return NAMED.get(path.name) or ("dotenv" if path.name.endswith(".env.example") else LANGUAGES.get(path.suffix))
+
+
+def language(path):
+    if path.suffix:
+        return kind_of(path.name)
+    with path.open("rb") as stream:
+        shebang = re.match(rb"#!\s*(?:\S*/env(?:\s+-\S+)*\s+)?(\S+)", stream.readline(150))
+    return interpreter([shebang[1].decode(errors="replace")]) if shebang else kind_of(path.name)
+
+
+def unnoticed(text, spans):
+    kept, cursor = set(), 0
+    for start, end in sorted(spans):
+        if not (re.compile(r"\s*") if cursor else PROLOGUE).fullmatch(text, cursor, start):
+            break
+        kept |= {start} if LICENSE.search(text[start:end]) else set()
+        cursor = end
+    return [line_of(text, start) for start, _ in spans if start not in kept]
 
 
 def interpreter(words):
@@ -203,14 +260,14 @@ def yaml_lines(text, name):
         if match and BLOCK.match(match[4]) and entries[-1][1] in keys:
             blocks.append((len(entries) - 1, "\n".join(lines[row + 1:end]), row + 1))
         row = end
-    joined = "\n".join(masked)
+    joined, spans = "\n".join(masked), []
     for token in YAML_TOKEN.finditer(joined):
         before = joined[joined.rfind("\n", 0, token.start()) + 1:token.start()]
         if token[0].startswith("#") and not (PIN.search(before) and TAG.fullmatch(token[0])):
-            found.append(line_of(joined, token.start()))
+            spans.append(token.span())
     for index, body, base in blocks:
         found += shift(block_lines(entries, index, body), base)
-    return found
+    return unnoticed(text, spans) + found
 
 
 class Word:
@@ -365,7 +422,8 @@ def prose(body):
 
 def bash_lines(text):
     shell = Shell(text)
-    found = [line_of(text, start) for start in shell.comments if start or not text.startswith("#!")]
+    spans = [(start, re.compile(r"[^\n]*").match(text, start).end()) for start in shell.comments]
+    found = [line for line in unnoticed(text, spans) if line > 1 or not text.startswith("#!")]
     for (quote, start, end, nested), word, command in shell.strings:
         kind, body = string_kind(text, (quote, start, end), word, command), text[start + 1:end - 1]
         if kind is None:
@@ -392,53 +450,79 @@ def python_comments(text):
         return line_rule(text, False)
 
 
+def marker(kind, line):
+    if kind != "npmrc":
+        match = re.search(MARKERS[kind], line)
+        return match.end() - 1 if match else None
+    key, _, value = line.partition("=")
+    for start, part in ((0, key), (len(key) + 1, value)):
+        match = None if re.fullmatch(r"\s*(['\"]).*\1\s*", part) else re.match(MARKERS[kind], part)
+        if match:
+            return start + match.end() - 1
+    return None
+
+
+def line_comments(kind, text):
+    if kind == "hash" and text.startswith("# This file was autogenerated by uv"):
+        return []
+    spans, offset = [], 0
+    for line in text.split("\n"):
+        column = marker(kind, line)
+        spans += [(offset + column, offset + len(line))] if column is not None else []
+        offset += len(line) + 1
+    return unnoticed(text, spans)
+
+
+def markup_lines(text):
+    parser, offsets = Markup(), starts(text)
+    parser.feed(text)
+    parser.close()
+    spans = [(offsets[row - 1] + column, offsets[row - 1] + column + size) for (row, column), size in parser.comments]
+    return unnoticed(text, spans) + parser.lines + parser.scripts
+
+
+def toml_lines(text):
+    return unnoticed(text, [(match.start(), match.end()) for match in TOML_TOKEN.finditer(text) if match[0][0] == "#"])
+
+
 def comment_lines(kind, text, name=""):
+    if kind in MARKERS:
+        return line_comments(kind, text)
     readers = {
         "python": python_comments, "css": lambda source: list(css_lines(source)), "bash": bash_lines,
-        "yaml": lambda source: yaml_lines(source, name), "javascript": lambda source: [(0, source)],
-        "typescript": lambda source: [(0, source)],
+        "yaml": lambda source: yaml_lines(source, name), "toml": toml_lines, "html": markup_lines, "xml": markup_lines,
     }
-    return readers.get(kind, lambda source: line_rule(source, False))(text)
+    script = kind in ("javascript", "typescript", "json")
+    return [(0, text)] if script else readers.get(kind, lambda source: line_rule(source, False))(text)
 
 
 def check(paths):
-    scripts, inline = [], []
-    failed = False
+    problems, inline = [], []
     for path in paths:
-        if path in {"src/generated/api-types.ts", "pnpm-lock.yaml"}:
+        readable = path not in GENERATED and Path(path).is_file() and not Path(path).is_symlink()
+        kind = language(Path(path)) if readable else None
+        if kind == "unread":
+            problems.append(f"{path}: scripts/check-comments.py cannot read this file type. Add a reader with a test.")
             continue
-        if re.search(r"\.[cm]?[jt]sx?$", path):
-            scripts.append(path)
+        try:
+            text = Path(path).read_bytes().decode("utf-8") if kind else ""
+            found = list(python_lines(text)) if kind == "python" else comment_lines(kind, text, path) if kind else []
+        except UnicodeDecodeError:
+            problems.append(f"{path}: is not UTF-8, so scripts/check-comments.py cannot read it. Save it as UTF-8.")
             continue
-        if path.endswith((".py", ".pyi")):
-            lines = python_lines(Path(path).read_text(encoding="utf-8"))
-        elif path.endswith(".css"):
-            text = Path(path).read_text(encoding="utf-8")
-            lines = css_lines(text)
-        elif Path(path).name in {".gitignore", ".npmrc"} or path.endswith(".toml"):
-            lines = config_lines(Path(path))
-        elif kind_of(path) in ("yaml", "bash"):
-            found = comment_lines(kind_of(path), Path(path).read_text(encoding="utf-8"), path)
-            inline.extend((path, *item) for item in found if not isinstance(item, int))
-            lines = sorted({line for line in found if isinstance(line, int)})
-        elif path.endswith(".html"):
-            parser = Markup()
-            parser.feed(Path(path).read_text(encoding="utf-8"))
-            parser.close()
-            inline.extend((path, offset, data) for offset, data in parser.scripts)
-            lines = parser.lines
-        else:
+        except (SyntaxError, ValueError, tokenize.TokenError) as error:
+            version = ".".join(map(str, sys.version_info[:2]))
+            problems.append(f"{path}: scripts/check-comments.py cannot parse this file with Python {version} "
+                            f"({str(error).splitlines()[0]}). Fix it, or run the check with Python 3.11 or newer.")
             continue
-        for line in lines:
-            print(f"{path}:{line}: remove the comment or document the contract in docs/", file=sys.stderr)
-            failed = True
-    if scripts or inline:
-        args = ["node", "scripts/check-comments.mjs", *scripts]
-        if inline:
-            args.append("--inline")
-        result = subprocess.run(args, input=json.dumps(inline) if inline else None, text=True, check=False)
-        failed = failed or result.returncode != 0
-    return int(failed)
+        lines = sorted({line for line in found if isinstance(line, int)})
+        problems += [f"{path}:{line}: remove the comment or document the contract in docs/" for line in lines]
+        inline += [(path, *item) for item in found if not isinstance(item, int)]
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    args = ["node", "scripts/check-comments.mjs", "--inline"]
+    result = subprocess.run(args, input=json.dumps(inline), text=True, check=False) if inline else None
+    return int(bool(problems) or bool(result and result.returncode))
 
 
 if __name__ == "__main__":
