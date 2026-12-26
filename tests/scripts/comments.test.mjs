@@ -189,3 +189,11 @@ test('reads YAML quotes only at the start of a value and skips every block scala
   ];
   assert.deepEqual(lint({ 'a.yaml': yaml.join('\n') }), { 'a.yaml': [1, 11] });
 });
+
+test('strips the leading tabs of a <<- heredoc before reading its body', () => {
+  const script = [
+    'if true; then', "\tpython3 - <<-'PY'", '\tdef f():', '\t    """Explains f."""', '\t    return 1  # note',
+    '\tPY', 'fi', '',
+  ];
+  assert.deepEqual(lint({ 'run.sh': script.join('\n') }), { 'run.sh': [4, 5] });
+});
